@@ -55,10 +55,43 @@ class RuleEngineSegmentTest {
         }
     }
 
+    @Test
+    fun aRuleWithoutAReadableMemberListNeverMatches() {
+        val unreadable = listOf(
+            "",
+            """, "values": null""",
+            """, "values": 7""",
+            """, "values": [7]""",
+            """, "values": [null]""",
+            """, "values": [{"id": "a"}]""",
+            """, "values": [{"identifier": "z", "type": "user"}, {}]"""
+        )
+
+        unreadable.forEach { values ->
+            listOf("equal", "in", "notequal", "notin").forEach { comparer ->
+                val json = """{"selector": "segment", "comparer": "$comparer"$values}"""
+                assertThat(matchesCondition(json, user("a"))).describedAs("$comparer$values").isFalse
+            }
+        }
+    }
+
+    @Test
+    fun aContextRuleWithAnEmptyValueListNeverMatches() {
+        listOf("equal", "in", "notequal", "notin").forEach { comparer ->
+            val json = """{"selector": "context", "comparer": "$comparer", "values": []}"""
+            assertThat(matchesCondition(json, user("a"))).describedAs(comparer).isFalse
+        }
+    }
+
     private fun user(identifier: String): Context = Context.single("user", identifier)
 
     private fun matches(comparer: String, values: String, context: Context): Boolean {
         val json = """{"selector": "segment", "comparer": "$comparer", "values": $values}"""
+
+        return matchesCondition(json, context)
+    }
+
+    private fun matchesCondition(json: String, context: Context): Boolean {
         val rule = Rule(criteria = ObjectMapper().readValue(json, RuleCondition::class.java), value = RuleValue())
 
         return engine.evaluate(listOf(rule), context) != null

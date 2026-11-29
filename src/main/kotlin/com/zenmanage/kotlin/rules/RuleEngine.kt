@@ -78,7 +78,8 @@ public class RuleEngine {
         // an empty segment, which leaves everyone outside it.
         val matchesMembers = if (clause.attribute == "segment") segmentOperators[clause.operator] else null
         if (matchesMembers != null) {
-            return (identifier in matchingIdentifiers) == matchesMembers
+            // A missing or unreadable member list isn't an empty segment: nothing matches it.
+            return isMemberList(clause.value) && (identifier in matchingIdentifiers) == matchesMembers
         }
 
         if (matchingIdentifiers.isEmpty()) {
@@ -87,6 +88,12 @@ public class RuleEngine {
 
         return evaluateByOperator(clause.operator, listOf(identifier), matchingIdentifiers)
     }
+
+    private fun isMemberList(value: Any?): Boolean =
+        if (value is List<*>) value.all(::isMember) else isMember(value)
+
+    private fun isMember(item: Any?): Boolean =
+        item is String || (item is Map<*, *> && item["identifier"] != null)
 
     private fun evaluateByOperator(operator: String, values: List<String>, clauseValues: List<String>): Boolean {
         return when (operator) {
