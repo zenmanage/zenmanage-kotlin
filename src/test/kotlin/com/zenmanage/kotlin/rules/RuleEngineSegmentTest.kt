@@ -83,6 +83,16 @@ class RuleEngineSegmentTest {
         }
     }
 
+    @Test
+    fun aContextRuleStillComparesOnlyTheFirstValueForEqual() {
+        val values = """[{"identifier": "z", "type": "user"}, {"identifier": "a", "type": "user"}]"""
+
+        mapOf("equal" to false, "in" to true, "notequal" to true, "notin" to false).forEach { (comparer, expected) ->
+            val json = """{"selector": "context", "comparer": "$comparer", "values": $values}"""
+            assertThat(matchesCondition(json, user("a"))).describedAs(comparer).isEqualTo(expected)
+        }
+    }
+
     private fun user(identifier: String): Context = Context.single("user", identifier)
 
     private fun matches(comparer: String, values: String, context: Context): Boolean {
