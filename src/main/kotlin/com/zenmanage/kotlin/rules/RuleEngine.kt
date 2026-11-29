@@ -74,12 +74,26 @@ public class RuleEngine {
             }
         }
 
+        // A segment's values are its member list, so every one of them counts. An empty list is
+        // an empty segment, which leaves everyone outside it.
+        val matchesMembers = if (clause.attribute == "segment") segmentOperators[clause.operator] else null
+        if (matchesMembers != null) {
+            // A missing or unreadable member list isn't an empty segment: nothing matches it.
+            return isMemberList(clause.value) && (identifier in matchingIdentifiers) == matchesMembers
+        }
+
         if (matchingIdentifiers.isEmpty()) {
             return false
         }
 
         return evaluateByOperator(clause.operator, listOf(identifier), matchingIdentifiers)
     }
+
+    private fun isMemberList(value: Any?): Boolean =
+        if (value is List<*>) value.all(::isMember) else isMember(value)
+
+    private fun isMember(item: Any?): Boolean =
+        item is String || (item is Map<*, *> && item["identifier"] != null)
 
     private fun evaluateByOperator(operator: String, values: List<String>, clauseValues: List<String>): Boolean {
         return when (operator) {
@@ -152,5 +166,11 @@ public class RuleEngine {
     private fun evaluateLessThanOrEqual(values: List<String>, targets: List<String>): Boolean {
         val target = targets.firstOrNull()?.toDoubleOrNull() ?: return false
         return values.any { (it.toDoubleOrNull() ?: Double.POSITIVE_INFINITY) <= target }
+    }
+
+    private companion object {
+        /** Segment operators, each with whether it matches the members (true) or everyone else. */
+        val segmentOperators: Map<String, Boolean> =
+            mapOf("equal" to true, "in" to true, "notequal" to false, "notin" to false)
     }
 }
