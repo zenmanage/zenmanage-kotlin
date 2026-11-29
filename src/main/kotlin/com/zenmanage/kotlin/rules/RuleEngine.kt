@@ -74,6 +74,13 @@ public class RuleEngine {
             }
         }
 
+        // A segment's values are its member list, so every one of them counts. An empty list is
+        // an empty segment, which leaves everyone outside it.
+        val matchesMembers = if (clause.attribute == "segment") segmentOperators[clause.operator] else null
+        if (matchesMembers != null) {
+            return (identifier in matchingIdentifiers) == matchesMembers
+        }
+
         if (matchingIdentifiers.isEmpty()) {
             return false
         }
@@ -152,5 +159,11 @@ public class RuleEngine {
     private fun evaluateLessThanOrEqual(values: List<String>, targets: List<String>): Boolean {
         val target = targets.firstOrNull()?.toDoubleOrNull() ?: return false
         return values.any { (it.toDoubleOrNull() ?: Double.POSITIVE_INFINITY) <= target }
+    }
+
+    private companion object {
+        /** Segment operators, each with whether it matches the members (true) or everyone else. */
+        val segmentOperators: Map<String, Boolean> =
+            mapOf("equal" to true, "in" to true, "notequal" to false, "notin" to false)
     }
 }
