@@ -4,11 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-11-29
+
 ### Changed
 
 - **Android now needs API 26 (Android 8.0) or later.** Earlier releases listed API 21, but the SDK could not start on any Android version, and the Jackson release it depends on needs API 26 to run.
 - `ApiClient` no longer takes a `java.net.http.HttpClient` constructor argument. Code that passed one has to drop it, and code that constructs or subclasses `ApiClient` has to be recompiled.
-- Requests use HTTP/1.1, and the 10 second (rules) and 5 second (usage) timeouts now apply to connecting and to each read instead of to the whole request.
+- Requests use HTTP/1.1. The 10 second (rules) and 5 second (usage) timeouts now apply to connecting and to each wait for data, instead of to the wait for the response to start.
 - Usage reports are sent from a pool of eight background threads. If 10,000 are already waiting, new ones are dropped.
 - CI runs the SDK on Android emulators at API 26 and 35.
 

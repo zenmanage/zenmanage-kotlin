@@ -9,5 +9,5 @@ package com.zenmanage.kotlin
  * fails if they drift.
  */
 public object ZenmanageSDK {
-    public const val VERSION: String = "1.1.2"
+    public const val VERSION: String = "1.2.0"
 }
