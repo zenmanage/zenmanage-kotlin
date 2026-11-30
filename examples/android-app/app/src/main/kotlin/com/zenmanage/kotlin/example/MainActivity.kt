@@ -16,8 +16,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// A plain Activity with framework widgets only: AndroidX AppCompat, Material and core-ktx now require
-// API 23+, and this example is built at the SDK's promised minimum (API 21) in CI.
+// A plain Activity with framework widgets only, so the sample's dependencies don't hide what the SDK
+// itself needs.
 class MainActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var zenmanage: Zenmanage

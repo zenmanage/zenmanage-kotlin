@@ -3,11 +3,14 @@ package com.zenmanage.kotlin.cache
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.Paths
 import java.time.Instant
 import java.util.Base64
 
+// Sticks to the java.nio.file calls Android has from API 26. Path.of, Files.readString and
+// Files.writeString only arrived much later.
 public class FileSystemCache(private val cacheDirectory: Path) : Cache {
-    public constructor(cacheDirectory: String) : this(Path.of(cacheDirectory))
+    public constructor(cacheDirectory: String) : this(Paths.get(cacheDirectory))
 
     init {
         runCatching { Files.createDirectories(cacheDirectory) }
@@ -20,7 +23,7 @@ public class FileSystemCache(private val cacheDirectory: Path) : Cache {
         }
 
         return runCatching {
-            val content = Files.readString(filePath, StandardCharsets.UTF_8)
+            val content = String(Files.readAllBytes(filePath), StandardCharsets.UTF_8)
             val separator = content.indexOf('\n')
             if (separator < 0) {
                 delete(key)
@@ -42,7 +45,7 @@ public class FileSystemCache(private val cacheDirectory: Path) : Cache {
         val filePath = cacheFilePath(key)
         val expiresAt = Instant.now().toEpochMilli() + (ttlSeconds * 1000L)
         runCatching {
-            Files.writeString(filePath, "$expiresAt\n$value", StandardCharsets.UTF_8)
+            Files.write(filePath, "$expiresAt\n$value".toByteArray(StandardCharsets.UTF_8))
         }
     }
 

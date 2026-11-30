@@ -16,7 +16,9 @@ Add feature flags to your Kotlin and Android applications in minutes. Control fe
 
 - JDK 11+
 - Kotlin 2.0+
-- Android apps: API level 21+ (for SharedPreferences integration)
+- Android apps: API level 26+ (Android 8.0), with the `INTERNET` permission
+
+Rules load over the network on the thread that first reads a flag, so on Android read flags off the main thread, such as on `Dispatchers.IO`.
 
 ## Installation
 
@@ -26,7 +28,7 @@ The SDK is published to [Maven Central](https://central.sonatype.com/artifact/co
 
 ```kotlin
 dependencies {
-    implementation("com.zenmanage:zenmanage-kotlin:1.1.2")
+    implementation("com.zenmanage:zenmanage-kotlin:1.2.0")
 }
 ```
 
@@ -34,7 +36,7 @@ dependencies {
 
 ```groovy
 dependencies {
-    implementation 'com.zenmanage:zenmanage-kotlin:1.1.2'
+    implementation 'com.zenmanage:zenmanage-kotlin:1.2.0'
 }
 ```
 
@@ -152,6 +154,8 @@ ConfigBuilder.create()
 ```
 
 ### Filesystem cache
+
+On Android, use a directory inside your app, such as `File(context.cacheDir, "zenmanage").absolutePath`.
 
 ```kotlin
 ConfigBuilder.create()
