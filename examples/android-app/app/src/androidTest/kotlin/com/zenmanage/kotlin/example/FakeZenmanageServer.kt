@@ -21,7 +21,8 @@ data class RecordedRequest(val method: String, val path: String, val headers: Ma
  * key: the rules metadata call, the rules payload, and the usage endpoint.
  */
 class FakeZenmanageServer(private val rules: String) : Closeable {
-    private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+    // Plain HTTP on the device's loopback only: a stand-in for the API that tests need no certificate for.
+    private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1")) // nosemgrep: kotlin.lang.security.unencrypted-socket.unencrypted-socket
     private val usageRequests = LinkedBlockingQueue<RecordedRequest>()
 
     val endpoint: String = "http://127.0.0.1:${socket.localPort}"

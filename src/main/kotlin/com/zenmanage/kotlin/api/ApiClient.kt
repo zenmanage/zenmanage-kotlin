@@ -146,7 +146,9 @@ public open class ApiClient(
     }
 
     private fun open(url: String, headers: Map<String, String>, timeoutMillis: Int): HttpURLConnection {
-        val connection = URI.create(url).toURL().openConnection() as HttpURLConnection
+        // The host comes from the app's configured endpoint, or from that API's answer for the CDN, not
+        // from end-user input. The cast rejects anything that isn't HTTP or HTTPS.
+        val connection = URI.create(url).toURL().openConnection() as HttpURLConnection // nosemgrep: kotlin_ssrf_rule-SSRF
         connection.connectTimeout = timeoutMillis
         connection.readTimeout = timeoutMillis
         // Redirects would carry the API key to wherever they point, and an HTTP cache installed by
