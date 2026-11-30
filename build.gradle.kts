@@ -20,8 +20,8 @@ dependencies {
     // These are `api` dependencies, so every Android consumer inherits them, and a release that dexes
     // can still fail at run time on an older Android. The README promises API 26+; the
     // android-emulator CI job runs the SDK there, so check it passes before merging an upgrade.
-    api("com.fasterxml.jackson.core:jackson-databind:2.19.4")
-    api("com.fasterxml.jackson.module:jackson-module-kotlin:2.19.4")
+    api("com.fasterxml.jackson.core:jackson-databind:2.23.0")
+    api("com.fasterxml.jackson.module:jackson-module-kotlin:2.23.0")
 
     compileOnly("com.google.android:android:4.1.1.4")
 
