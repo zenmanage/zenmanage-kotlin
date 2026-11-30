@@ -17,6 +17,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 
 /** How requests go over the wire: methods, headers, statuses, redirects, and threading. */
@@ -114,6 +115,34 @@ class ApiClientTransportTest {
         client().reportUsage("new-ui", null)
 
         assertThat(debugMessages.poll(5, TimeUnit.SECONDS)).isEqualTo("Failed to report usage: status 500")
+    }
+
+    @Test
+    fun aUsageReportThatGetsNoAnswerTimesOut() {
+        val release = CountDownLatch(1)
+        serve("/v1/flags/") {
+            release.await(20, TimeUnit.SECONDS)
+            respond(it, 200)
+        }
+
+        client().reportUsage("new-ui", null)
+
+        // The usage timeout is 5 seconds, well inside the server's 20.
+        assertThat(debugMessages.poll(10, TimeUnit.SECONDS)).startsWith("Failed to report usage: ")
+        release.countDown()
+    }
+
+    @Test
+    fun usageReportsBeyondTheQueueLimitAreRejected() {
+        val executor = newUsageExecutor(1, 1)
+        val release = CountDownLatch(1)
+        executor.execute { release.await(10, TimeUnit.SECONDS) }
+        executor.execute { }
+
+        assertThrows<RejectedExecutionException> { executor.execute { } }
+
+        release.countDown()
+        executor.shutdown()
     }
 
     @Test

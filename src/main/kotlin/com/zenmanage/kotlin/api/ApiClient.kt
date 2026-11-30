@@ -163,7 +163,12 @@ public open class ApiClient(
     private fun discardBody(connection: HttpURLConnection, status: Int) {
         runCatching {
             val stream = if (status < 400) connection.inputStream else connection.errorStream
-            stream?.use { it.readBytes() }
+            stream?.use { body ->
+                val buffer = ByteArray(DRAIN_BUFFER_BYTES)
+                while (body.read(buffer) >= 0) {
+                    // Nothing to keep.
+                }
+            }
         }
     }
 
@@ -183,20 +188,19 @@ public open class ApiClient(
         private const val USAGE_TIMEOUT_MS: Int = 5_000
         private const val USAGE_THREADS: Int = 8
         private const val USAGE_QUEUE_LIMIT: Int = 10_000
+        private const val DRAIN_BUFFER_BYTES: Int = 4096
 
-        /**
-         * Sends usage reports off the caller's thread. Shared by every client, bounded so an
-         * unreachable API can't grow it without limit (a report that doesn't fit is dropped), and
-         * made of daemon threads that exit when idle, so it never keeps a process alive.
-         */
-        private val usageExecutor: ThreadPoolExecutor = ThreadPoolExecutor(
-            USAGE_THREADS,
-            USAGE_THREADS,
-            30L,
-            TimeUnit.SECONDS,
-            LinkedBlockingQueue<Runnable>(USAGE_QUEUE_LIMIT)
-        ) { task ->
-            Thread(task, "zenmanage-usage").apply { isDaemon = true }
-        }.apply { allowCoreThreadTimeOut(true) }
+        /** Sends usage reports off the caller's thread. Shared by every client. */
+        private val usageExecutor: ThreadPoolExecutor = newUsageExecutor(USAGE_THREADS, USAGE_QUEUE_LIMIT)
     }
 }
+
+/**
+ * A pool that is bounded, so an unreachable API can't grow it without limit (a report that doesn't
+ * fit is rejected, and so dropped), and made of daemon threads that exit when idle, so it never keeps
+ * a process alive.
+ */
+internal fun newUsageExecutor(threads: Int, queueLimit: Int): ThreadPoolExecutor =
+    ThreadPoolExecutor(threads, threads, 30L, TimeUnit.SECONDS, LinkedBlockingQueue<Runnable>(queueLimit)) { task ->
+        Thread(task, "zenmanage-usage").apply { isDaemon = true }
+    }.apply { allowCoreThreadTimeOut(true) }
