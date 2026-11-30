@@ -1,5 +1,6 @@
 package com.zenmanage.kotlin.api
 
+import com.fasterxml.jackson.core.json.JsonWriteFeature
 import com.fasterxml.jackson.core.type.TypeReference
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.ObjectMapper
@@ -9,13 +10,19 @@ import com.zenmanage.kotlin.context.Context
 import com.zenmanage.kotlin.errors.FetchRulesException
 import com.zenmanage.kotlin.errors.InvalidRulesException
 import com.zenmanage.kotlin.flags.RulesResponse
+import java.net.HttpURLConnection
 import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
-import java.nio.charset.StandardCharsets
-import java.time.Duration
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
+/**
+ * Talks to the Zenmanage API and CDN over [HttpURLConnection], which both the JVM and Android
+ * provide. `java.net.http` doesn't exist on Android.
+ *
+ * [getRules] blocks the calling thread, so on Android call it (and anything that loads rules) off
+ * the main thread. [reportUsage] returns immediately and sends in the background.
+ */
 public open class ApiClient(
     environmentToken: String,
     private val apiEndpoint: String,
@@ -23,7 +30,6 @@ public open class ApiClient(
     private val usageReportingEnabled: Boolean,
     sdkVersion: String,
     clientAgent: String,
-    private val httpClient: HttpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build(),
     private val objectMapper: ObjectMapper = jacksonObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
 ) {
     private val baseHeaders: Map<String, String> = mapOf(
@@ -43,21 +49,13 @@ public open class ApiClient(
                     Thread.sleep(delay.toLong())
                 }
 
-                val cdnUrl = getCdnRulesUrl()
-                val request = HttpRequest.newBuilder()
-                    .uri(URI.create(cdnUrl))
-                    .timeout(Duration.ofSeconds(10))
-                    .GET()
-                    .header("Accept", "application/json")
-                    .header("X-ZEN-CLIENT-AGENT", baseHeaders.getValue("X-ZEN-CLIENT-AGENT"))
-                    .build()
+                val cdnHeaders = mapOf(
+                    "Accept" to "application/json",
+                    "X-ZEN-CLIENT-AGENT" to baseHeaders.getValue("X-ZEN-CLIENT-AGENT")
+                )
+                val body = get(getCdnRulesUrl(), cdnHeaders, "CDN request")
 
-                val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
-                if (response.statusCode() !in 200..299) {
-                    throw FetchRulesException("CDN request failed with status ${response.statusCode()}", response.statusCode())
-                }
-
-                val rules = objectMapper.readValue(response.body(), RulesResponse::class.java)
+                val rules = objectMapper.readValue(body, RulesResponse::class.java)
                 if (rules.version == null || rules.flags == null) {
                     throw InvalidRulesException("Invalid rules response format from CDN")
                 }
@@ -80,16 +78,12 @@ public open class ApiClient(
             return
         }
 
-        val requestBuilder = HttpRequest.newBuilder()
-            .uri(URI.create("$apiEndpoint/v1/flags/$key/usage"))
-            .timeout(Duration.ofSeconds(5))
-            .POST(HttpRequest.BodyPublishers.noBody())
-
-        baseHeaders.forEach { (header, value) -> requestBuilder.header(header, value) }
+        // Encode on the calling thread: the caller may change the context as soon as this returns.
+        val headers = LinkedHashMap(baseHeaders)
 
         if (context != null && shouldSendContext(context)) {
             runCatching {
-                requestBuilder.header("X-ZEN-CONTEXT", objectMapper.writeValueAsString(context.toMap()))
+                headers["X-ZEN-CONTEXT"] = toHeaderJson(context.toMap())
             }.onFailure {
                 logger.debug("Failed to encode usage context")
             }
@@ -97,39 +91,83 @@ public open class ApiClient(
 
         if (defaultValue != null) {
             runCatching {
-                requestBuilder.header("X-ZEN-DEFAULT-VALUE", objectMapper.writeValueAsString(mapOf(key to defaultValue)))
+                headers["X-ZEN-DEFAULT-VALUE"] = toHeaderJson(mapOf(key to defaultValue))
             }.onFailure {
                 logger.debug("Failed to encode usage default value")
             }
         }
 
-        httpClient.sendAsync(requestBuilder.build(), HttpResponse.BodyHandlers.discarding())
-            .thenApply { null }
-            .exceptionally {
-                logger.debug("Failed to report usage: ${it.message}")
-                null
+        runCatching {
+            usageExecutor.execute { sendUsage("$apiEndpoint/v1/flags/$key/usage", headers) }
+        }.onFailure {
+            logger.debug("Failed to report usage: ${it.message}")
+        }
+    }
+
+    private fun sendUsage(url: String, headers: Map<String, String>) {
+        try {
+            val connection = open(url, headers, USAGE_TIMEOUT_MS)
+            connection.requestMethod = "POST"
+            // An empty body still has to be announced with "Content-Length: 0".
+            connection.doOutput = true
+            connection.setFixedLengthStreamingMode(0)
+            connection.outputStream.close()
+
+            val status = connection.responseCode
+            discardBody(connection, status)
+            if (status !in 200..299) {
+                logger.debug("Failed to report usage: status $status")
             }
+        } catch (exception: Exception) {
+            logger.debug("Failed to report usage: ${exception.message}")
+        }
     }
 
     private fun getCdnRulesUrl(): String {
-        val requestBuilder = HttpRequest.newBuilder()
-            .uri(URI.create("$apiEndpoint$RULES_PATH"))
-            .timeout(Duration.ofSeconds(10))
-            .GET()
+        val body = get("$apiEndpoint$RULES_PATH", baseHeaders, "API metadata request")
 
-        baseHeaders.forEach { (header, value) -> requestBuilder.header(header, value) }
-
-        val response = httpClient.send(requestBuilder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
-        if (response.statusCode() !in 200..299) {
-            throw FetchRulesException("API metadata request failed with status ${response.statusCode()}", response.statusCode())
-        }
-
-        val payload = objectMapper.readValue(response.body(), object : TypeReference<Map<String, Any?>>() {})
+        val payload = objectMapper.readValue(body, object : TypeReference<Map<String, Any?>>() {})
         val data = payload["data"] as? Map<*, *> ?: throw InvalidRulesException("API response missing data field")
         val cdn = data["cdn"]?.toString() ?: throw InvalidRulesException("API response missing cdn field")
         val path = data["path"]?.toString() ?: throw InvalidRulesException("API response missing path field")
         return "$cdn$path"
     }
+
+    private fun get(url: String, headers: Map<String, String>, description: String): String {
+        val connection = open(url, headers, RULES_TIMEOUT_MS)
+
+        val status = connection.responseCode
+        if (status !in 200..299) {
+            discardBody(connection, status)
+            throw FetchRulesException("$description failed with status $status", status)
+        }
+
+        return connection.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+    }
+
+    private fun open(url: String, headers: Map<String, String>, timeoutMillis: Int): HttpURLConnection {
+        val connection = URI.create(url).toURL().openConnection() as HttpURLConnection
+        connection.connectTimeout = timeoutMillis
+        connection.readTimeout = timeoutMillis
+        // Redirects would carry the API key to wherever they point, and an HTTP cache installed by
+        // the app could serve rules that are out of date.
+        connection.instanceFollowRedirects = false
+        connection.useCaches = false
+        headers.forEach { (header, value) -> connection.setRequestProperty(header, value) }
+        return connection
+    }
+
+    /** Reads and closes whatever body came with the response, so the connection can be reused. */
+    private fun discardBody(connection: HttpURLConnection, status: Int) {
+        runCatching {
+            val stream = if (status < 400) connection.inputStream else connection.errorStream
+            stream?.use { it.readBytes() }
+        }
+    }
+
+    /** Header values can only carry ASCII, so anything else is sent as a JSON escape. */
+    private fun toHeaderJson(value: Any): String =
+        objectMapper.writer().with(JsonWriteFeature.ESCAPE_NON_ASCII).writeValueAsString(value)
 
     private fun shouldSendContext(context: Context): Boolean {
         return !(context.type == "anonymous" && context.name == null && context.identifier == null && context.getAttributes().isEmpty())
@@ -139,5 +177,24 @@ public open class ApiClient(
         private const val RULES_PATH: String = "/v1/flag-json"
         private const val MAX_RETRIES: Int = 3
         private const val BASE_RETRY_DELAY_MS: Int = 100
+        private const val RULES_TIMEOUT_MS: Int = 10_000
+        private const val USAGE_TIMEOUT_MS: Int = 5_000
+        private const val USAGE_THREADS: Int = 8
+        private const val USAGE_QUEUE_LIMIT: Int = 10_000
+
+        /**
+         * Sends usage reports off the caller's thread. Shared by every client, bounded so an
+         * unreachable API can't grow it without limit (a report that doesn't fit is dropped), and
+         * made of daemon threads that exit when idle, so it never keeps a process alive.
+         */
+        private val usageExecutor: ThreadPoolExecutor = ThreadPoolExecutor(
+            USAGE_THREADS,
+            USAGE_THREADS,
+            30L,
+            TimeUnit.SECONDS,
+            LinkedBlockingQueue<Runnable>(USAGE_QUEUE_LIMIT)
+        ) { task ->
+            Thread(task, "zenmanage-usage").apply { isDaemon = true }
+        }.apply { allowCoreThreadTimeOut(true) }
     }
 }

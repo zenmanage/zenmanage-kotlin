@@ -17,10 +17,9 @@ repositories {
 }
 
 dependencies {
-    // Stay on Jackson 2.19.x: jackson-module-kotlin 2.20 and newer call MethodHandle.invoke/invokeExact
-    // (value class support), which Android's D8 only dexes from API 26. The README promises API 21+,
-    // and these are `api` dependencies, so every Android consumer inherits them. Raise only once a
-    // release dexes at minSdk 21 (the example-android CI job checks that).
+    // These are `api` dependencies, so every Android consumer inherits them, and a release that dexes
+    // can still fail at run time on an older Android. The README promises API 26+; the
+    // android-emulator CI job runs the SDK there, so check it passes before merging an upgrade.
     api("com.fasterxml.jackson.core:jackson-databind:2.19.4")
     api("com.fasterxml.jackson.module:jackson-module-kotlin:2.19.4")
 

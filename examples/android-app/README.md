@@ -38,6 +38,12 @@ Provide a mobile or server token using one of these options:
 
 ./gradlew :app:assembleDebug
 
+## Device tests
+
+`app/src/androidTest` runs the SDK on a device against a fake API on the device itself, so it needs no key or network. With an emulator or device connected, from the repository root:
+
+./gradlew -p examples/android-app :app:connectedDebugAndroidTest
+
 ## Notes
 
 - The sample uses includeBuild("../..") so the app depends on your local SDK source without publishing.

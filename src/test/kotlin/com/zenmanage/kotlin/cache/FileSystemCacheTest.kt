@@ -26,4 +26,24 @@ class FileSystemCacheTest {
         assertThat(cache.has("a")).isFalse()
         assertThat(cache.has("b")).isFalse()
     }
+
+    @Test
+    fun aDirectoryGivenAsAStringIsCreatedAndSharedBetweenInstances() {
+        val directory = Files.createTempDirectory("zenmanage-fs-cache-string").resolve("nested")
+
+        FileSystemCache(directory.toString()).set("rules", "line one\nline two é", 60)
+
+        assertThat(FileSystemCache(directory.toString()).get("rules")).isEqualTo("line one\nline two é")
+    }
+
+    @Test
+    fun anExpiredEntryIsRemoved() {
+        val directory = Files.createTempDirectory("zenmanage-fs-cache-expired")
+        val cache = FileSystemCache(directory)
+
+        cache.set("rules", "old", -1)
+
+        assertThat(cache.get("rules")).isNull()
+        assertThat(directory.toFile().list()).isEmpty()
+    }
 }
