@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking: `asString()` and `asNumber()` no longer convert between flag types.** Called on a flag of another type, they now return `""` and `0.0`, the same safe values `asJson()` already returned (`emptyMap()`). This matches the cross-SDK coercion table and the README. Calls on a flag of the matching type are unchanged.
+
+  | Flag value | Call | Before | Now |
+  | -- | -- | -- | -- |
+  | `true` | `asString()` | `"true"` | `""` |
+  | `42` | `asString()` | `"42.0"` | `""` |
+  | `true` | `asNumber()` | `1.0` | `0.0` |
+  | `"42"` | `asNumber()` | `42.0` | `0.0` |
+
+  To upgrade, call the accessor that matches the flag's type: `asString()` for `string` flags, `asNumber()` for `number` flags, `isEnabled()` for `boolean` flags. If you relied on the conversion, convert it yourself, for example `flag.asNumber().toString()`.
+
+### Fixed
+
+- The README described `asBool()` as it behaved before 1.0.2. The coercion section now lists `asBool()` in the table and says it returns `true` for every non-boolean flag.
+
 ## [1.2.0] - 2026-11-29
 
 ### Changed

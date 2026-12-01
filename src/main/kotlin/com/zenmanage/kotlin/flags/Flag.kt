@@ -32,14 +32,28 @@ public data class Flag(
         return getValue() as? Boolean ?: false
     }
 
-    public fun asString(): String = getValue().toString()
-
-    public fun asNumber(): Double {
-        return when (val value = getValue()) {
-            is Number -> value.toDouble()
-            is Boolean -> if (value) 1.0 else 0.0
-            else -> value.toString().toDoubleOrNull() ?: 0.0
+    /**
+     * Returns the value of a `string`-typed flag. Called on any other flag type this returns `""`
+     * (the safe zero value) instead of converting the value, so a `boolean` flag set to `true`
+     * gives `""`, not `"true"`, and a `number` flag set to `42` gives `""`, not `"42.0"`.
+     */
+    public fun asString(): String {
+        if (type != FlagType.STRING) {
+            return ""
         }
+        return getValue() as? String ?: ""
+    }
+
+    /**
+     * Returns the value of a `number`-typed flag. Called on any other flag type this returns `0.0`
+     * (the safe zero value) instead of converting the value, so a `boolean` flag set to `true`
+     * gives `0.0`, not `1.0`, and a `string` flag set to `"42"` gives `0.0`, not `42.0`.
+     */
+    public fun asNumber(): Double {
+        if (type != FlagType.NUMBER) {
+            return 0.0
+        }
+        return (getValue() as? Number)?.toDouble() ?: 0.0
     }
 
     /**
