@@ -19,7 +19,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
-- The README described `asBool()` as it behaved before 1.0.2. The coercion section now lists `asBool()` in the table and says it returns `true` for every non-boolean flag.
+- The README described an older `asBool()` that coerced the underlying value. The coercion section now lists `asBool()` in the table and says it returns `true` for every non-boolean flag.
 
 ## [1.2.0] - 2026-11-29
 
