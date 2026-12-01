@@ -18,8 +18,8 @@ class FlagTest {
 
         assertThat(flag.isEnabled()).isTrue()
         assertThat(flag.asBool()).isTrue()
-        assertThat(flag.asNumber()).isEqualTo(1.0)
-        assertThat(flag.asString()).isEqualTo("true")
+        assertThat(flag.asNumber()).isEqualTo(0.0)
+        assertThat(flag.asString()).isEqualTo("")
     }
 
     @Test
@@ -162,5 +162,51 @@ class FlagTest {
         assertThat(jsonFlag.asBool()).isTrue()
         assertThat(jsonFlag.asString()).isEqualTo("")
         assertThat(jsonFlag.asNumber()).isEqualTo(0.0)
+    }
+
+    private fun flagOf(type: FlagType, value: RawFlagValue) = Flag(
+        version = "1",
+        type = type,
+        key = "k",
+        name = "k",
+        target = FlagTarget(value = TargetValue(value = value)),
+        rules = emptyList(),
+        rollout = null
+    )
+
+    @Test
+    fun asStringOnlyReturnsTheValueOfAStringFlag() {
+        assertThat(flagOf(FlagType.STRING, RawFlagValue(stringValue = "abc")).asString()).isEqualTo("abc")
+        assertThat(flagOf(FlagType.STRING, RawFlagValue(stringValue = "")).asString()).isEqualTo("")
+        assertThat(flagOf(FlagType.BOOLEAN, RawFlagValue(booleanValue = true)).asString()).isEqualTo("")
+        assertThat(flagOf(FlagType.BOOLEAN, RawFlagValue(booleanValue = false)).asString()).isEqualTo("")
+        assertThat(flagOf(FlagType.NUMBER, RawFlagValue(numberValue = 42.0)).asString()).isEqualTo("")
+        assertThat(flagOf(FlagType.JSON, RawFlagValue(jsonValue = mapOf("a" to 1))).asString()).isEqualTo("")
+    }
+
+    @Test
+    fun asNumberOnlyReturnsTheValueOfANumberFlag() {
+        assertThat(flagOf(FlagType.NUMBER, RawFlagValue(numberValue = 42.0)).asNumber()).isEqualTo(42.0)
+        assertThat(flagOf(FlagType.NUMBER, RawFlagValue(numberValue = -1.5)).asNumber()).isEqualTo(-1.5)
+        assertThat(flagOf(FlagType.NUMBER, RawFlagValue(numberValue = 0.0)).asNumber()).isEqualTo(0.0)
+        assertThat(flagOf(FlagType.BOOLEAN, RawFlagValue(booleanValue = true)).asNumber()).isEqualTo(0.0)
+        assertThat(flagOf(FlagType.STRING, RawFlagValue(stringValue = "42")).asNumber()).isEqualTo(0.0)
+        assertThat(flagOf(FlagType.JSON, RawFlagValue(jsonValue = listOf(1, 2))).asNumber()).isEqualTo(0.0)
+    }
+
+    @Test
+    fun aFlagWithoutATargetValueReturnsZeroValues() {
+        val flag = Flag(
+            version = "1",
+            type = FlagType.STRING,
+            key = "k",
+            name = "k",
+            target = null,
+            rules = emptyList(),
+            rollout = null
+        )
+
+        assertThat(flag.asString()).isEqualTo("")
+        assertThat(flag.copy(type = FlagType.NUMBER).asNumber()).isEqualTo(0.0)
     }
 }
