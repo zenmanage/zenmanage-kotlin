@@ -20,6 +20,7 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - The README described an older `asBool()` that coerced the underlying value. The coercion section now lists `asBool()` in the table and says it returns `true` for every non-boolean flag.
+- Releases now publish to Maven Central automatically. Before, each one was uploaded and then waited for a manual step, so a version could be released on GitHub and still be missing from Maven Central.
 
 ## [1.2.0] - 2026-11-29
 

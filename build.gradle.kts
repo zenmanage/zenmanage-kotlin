@@ -1,3 +1,4 @@
+import com.vanniktech.maven.publish.DeploymentValidation
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
@@ -125,7 +126,10 @@ tasks.check {
 // publication when a signing key is configured. Credentials and key material come from Gradle
 // properties or ORG_GRADLE_PROJECT_* environment variables.
 mavenPublishing {
-    publishToMavenCentral()
+    // `publishToMavenCentral` releases the upload without a manual step in the Central Portal, then
+    // waits until the Portal reports it as published, so the release workflow fails if it is not.
+    // SONATYPE_CLOSE_TIMEOUT_SECONDS in gradle.properties sets how long it waits.
+    publishToMavenCentral(automaticRelease = true, validateDeployment = DeploymentValidation.PUBLISHED)
 
     if (hasProperty("signingInMemoryKey") || hasProperty("signing.keyId")) {
         signAllPublications()
