@@ -76,18 +76,23 @@ public class RuleEngine {
 
         // A segment's values are its member list, so every one of them counts. An empty list is
         // an empty segment, which leaves everyone outside it.
-        val matchesMembers = if (clause.attribute == "segment") segmentOperators[clause.operator] else null
+        val matchesMembers = if (clause.attribute == "segment") membershipOperators[clause.operator] else null
         if (matchesMembers != null) {
             // A missing or unreadable member list isn't an empty segment: nothing matches it.
             return isMemberList(clause.value) && (identifier in matchingIdentifiers) == matchesMembers
         }
 
         if (matchingIdentifiers.isEmpty()) {
-            return false
+            // No target applies to this context's type, so notequal and notin, the opposites of
+            // equal and in, match. A rule that lists no target at all matches nothing.
+            return membershipOperators[clause.operator] == false && hasTarget(clause.value)
         }
 
         return evaluateByOperator(clause.operator, listOf(identifier), matchingIdentifiers)
     }
+
+    private fun hasTarget(value: Any?): Boolean =
+        if (value is List<*>) value.any(::isMember) else isMember(value)
 
     private fun isMemberList(value: Any?): Boolean =
         if (value is List<*>) value.all(::isMember) else isMember(value)
@@ -169,8 +174,8 @@ public class RuleEngine {
     }
 
     private companion object {
-        /** Segment operators, each with whether it matches the members (true) or everyone else. */
-        val segmentOperators: Map<String, Boolean> =
+        /** Membership operators, each with whether it matches those listed (true) or everyone else. */
+        val membershipOperators: Map<String, Boolean> =
             mapOf("equal" to true, "in" to true, "notequal" to false, "notin" to false)
     }
 }
