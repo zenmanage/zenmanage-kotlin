@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [2.0.0] - 2026-12-04
 
 ### Changed
 
@@ -16,6 +16,8 @@ All notable changes to this project will be documented in this file.
   | `"42"` | `asNumber()` | `42.0` | `0.0` |
 
   To upgrade, call the accessor that matches the flag's type: `asString()` for `string` flags, `asNumber()` for `number` flags, `isEnabled()` for `boolean` flags. If you relied on the conversion, convert it yourself, for example `flag.asNumber().toString()`.
+- Updated Jackson (`jackson-databind` and `jackson-module-kotlin`) from 2.19.4 to 2.23.0. Both are `api` dependencies, so apps pick up the new version transitively. Android still needs API 26 or later, and an app with a lower `minSdk` can no longer build with the SDK.
+- Updated the Gradle wrapper to 9.9.3.
 
 ### Fixed
 
