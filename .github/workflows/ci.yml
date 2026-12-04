@@ -44,6 +44,30 @@ jobs:
       - name: Build the Android example app
         run: ./gradlew -p examples/android-app :app:assembleDebug
 
+  # The build above compiles with a recent Kotlin. This one is an app on the oldest Kotlin the README
+  # promises, so a dependency upgrade that its compiler can't read fails here.
+  oldest-kotlin:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Publish the SDK to the local Maven repository
+        run: ./gradlew publishToMavenLocal
+
+      - name: Compile and run an app on the oldest supported Kotlin
+        run: ./gradlew -p compatibility/oldest-kotlin clean run
+
   # Dexing says nothing about whether Android has the classes the SDK uses, so run it on an emulator
   # at the lowest API level the README promises and at a recent one.
   android-emulator:
