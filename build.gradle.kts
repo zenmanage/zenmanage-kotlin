@@ -36,6 +36,10 @@ kotlin {
     // Build with JDK 21, but emit Java 11 bytecode so the artifact runs on the JDK 11+ and
     // Android consumers the README promises. Without this, the class files target JDK 21.
     jvmToolchain(21)
+    // The kotlin-stdlib version the published POM asks for. It would otherwise follow the Kotlin plugin
+    // version, and an app's compiler can only read a stdlib up to one minor release newer than itself.
+    // The compatibility/oldest-kotlin build in CI checks the result.
+    coreLibrariesVersion = "2.0.21"
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_11)
         // Emit Kotlin 2.0 metadata so consumers on Kotlin 2.0 and newer can read the artifact.
