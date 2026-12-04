@@ -1,10 +1,6 @@
 package com.zenmanage.kotlin.rules
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.zenmanage.kotlin.context.Context
-import com.zenmanage.kotlin.flags.Rule
-import com.zenmanage.kotlin.flags.RuleCondition
-import com.zenmanage.kotlin.flags.RuleValue
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 
@@ -70,7 +66,7 @@ class RuleEngineSegmentTest {
         unreadable.forEach { values ->
             listOf("equal", "in", "notequal", "notin").forEach { comparer ->
                 val json = """{"selector": "segment", "comparer": "$comparer"$values}"""
-                assertThat(matchesCondition(json, user("a"))).describedAs("$comparer$values").isFalse
+                assertThat(engine.matchesCondition(json, user("a"))).describedAs("$comparer$values").isFalse
             }
         }
     }
@@ -79,7 +75,7 @@ class RuleEngineSegmentTest {
     fun aContextRuleWithAnEmptyValueListNeverMatches() {
         listOf("equal", "in", "notequal", "notin").forEach { comparer ->
             val json = """{"selector": "context", "comparer": "$comparer", "values": []}"""
-            assertThat(matchesCondition(json, user("a"))).describedAs(comparer).isFalse
+            assertThat(engine.matchesCondition(json, user("a"))).describedAs(comparer).isFalse
         }
     }
 
@@ -89,7 +85,7 @@ class RuleEngineSegmentTest {
 
         mapOf("equal" to false, "in" to true, "notequal" to true, "notin" to false).forEach { (comparer, expected) ->
             val json = """{"selector": "context", "comparer": "$comparer", "values": $values}"""
-            assertThat(matchesCondition(json, user("a"))).describedAs(comparer).isEqualTo(expected)
+            assertThat(engine.matchesCondition(json, user("a"))).describedAs(comparer).isEqualTo(expected)
         }
     }
 
@@ -98,13 +94,7 @@ class RuleEngineSegmentTest {
     private fun matches(comparer: String, values: String, context: Context): Boolean {
         val json = """{"selector": "segment", "comparer": "$comparer", "values": $values}"""
 
-        return matchesCondition(json, context)
-    }
-
-    private fun matchesCondition(json: String, context: Context): Boolean {
-        val rule = Rule(criteria = ObjectMapper().readValue(json, RuleCondition::class.java), value = RuleValue())
-
-        return engine.evaluate(listOf(rule), context) != null
+        return engine.matchesCondition(json, context)
     }
 
     private companion object {

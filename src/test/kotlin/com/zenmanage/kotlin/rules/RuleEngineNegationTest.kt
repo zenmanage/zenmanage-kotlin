@@ -1,11 +1,7 @@
 package com.zenmanage.kotlin.rules
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.zenmanage.kotlin.context.Attribute
 import com.zenmanage.kotlin.context.Context
-import com.zenmanage.kotlin.flags.Rule
-import com.zenmanage.kotlin.flags.RuleCondition
-import com.zenmanage.kotlin.flags.RuleValue
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 
@@ -108,7 +104,7 @@ class RuleEngineNegationTest {
             MEMBERSHIP.forEach { comparer ->
                 val json = """{"selector": "context", "comparer": "$comparer"$values}"""
 
-                assertThat(matchesCondition(json, Context.single("user", "alice"))).describedAs("$comparer$values").isFalse
+                assertThat(engine.matchesCondition(json, Context.single("user", "alice"))).describedAs("$comparer$values").isFalse
             }
         }
     }
@@ -174,13 +170,7 @@ class RuleEngineNegationTest {
         val selectorSubtype = subtype?.let { "\"$it\"" } ?: "null"
         val json = """{"selector": "$selector", "selector_subtype": $selectorSubtype, "comparer": "$comparer", "values": $values}"""
 
-        return matchesCondition(json, context)
-    }
-
-    private fun matchesCondition(json: String, context: Context): Boolean {
-        val rule = Rule(criteria = ObjectMapper().readValue(json, RuleCondition::class.java), value = RuleValue())
-
-        return engine.evaluate(listOf(rule), context) != null
+        return engine.matchesCondition(json, context)
     }
 
     private companion object {
