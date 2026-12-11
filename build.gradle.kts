@@ -4,7 +4,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
-    kotlin("jvm") version "2.4.21"
+    kotlin("jvm") version "2.5.0"
     `java-library`
     id("com.vanniktech.maven.publish") version "0.37.0"
     jacoco
@@ -39,12 +39,12 @@ kotlin {
     // The kotlin-stdlib version the published POM asks for. It would otherwise follow the Kotlin plugin
     // version, and an app's compiler can only read a stdlib up to one minor release newer than itself.
     // The compatibility/oldest-kotlin build in CI checks the result.
-    coreLibrariesVersion = "2.0.21"
+    coreLibrariesVersion = "2.2.21"
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_11)
-        // Emit Kotlin 2.0 metadata so consumers on Kotlin 2.0 and newer can read the artifact.
-        apiVersion.set(KotlinVersion.KOTLIN_2_0)
-        languageVersion.set(KotlinVersion.KOTLIN_2_0)
+        // Emit Kotlin 2.2 metadata so consumers on Kotlin 2.2 and newer can read the artifact. Kotlin 2.5 can't compile below 2.2.
+        apiVersion.set(KotlinVersion.KOTLIN_2_2)
+        languageVersion.set(KotlinVersion.KOTLIN_2_2)
     }
 }
 

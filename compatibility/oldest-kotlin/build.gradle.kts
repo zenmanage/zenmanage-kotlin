@@ -8,8 +8,8 @@
 import java.util.Properties
 
 plugins {
-    // Matches "Kotlin 2.0+" in the README. Raise both together.
-    kotlin("jvm") version "2.0.0"
+    // Matches "Kotlin 2.2+" in the README. Raise both together.
+    kotlin("jvm") version "2.2.0"
     application
 }
 

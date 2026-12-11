@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- **Breaking: the SDK needs Kotlin 2.2 or later.** It is built with Kotlin 2.5.0, which can't compile below language level 2.2, so the SDK now emits Kotlin 2.2 metadata. An app on Kotlin 2.0 or 2.1 can no longer compile against it. To upgrade, move the app to Kotlin 2.2 or later, or stay on 2.0.0. The SDK asks for `kotlin-stdlib` 2.2.21, and CI compiles and runs an app on Kotlin 2.2.0.
+- Updated Kotlin from 2.4.21 to 2.5.0, in the SDK and in `examples/android-app`.
+
 ## [2.0.0] - 2026-12-04
 
 ### Changed
