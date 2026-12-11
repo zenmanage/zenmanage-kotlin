@@ -15,7 +15,7 @@ Add feature flags to your Kotlin and Android applications in minutes. Control fe
 ## Requirements
 
 - JDK 11+
-- Kotlin 2.0+
+- Kotlin 2.2+
 - Android apps: API level 26+ (Android 8.0), with the `INTERNET` permission
 
 Rules load over the network on the thread that first reads a flag, so on Android read flags off the main thread, such as on `Dispatchers.IO`.
