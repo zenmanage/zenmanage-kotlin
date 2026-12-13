@@ -39,10 +39,16 @@ public open class ApiClient(
         "X-ZEN-CLIENT-AGENT" to "$clientAgent/$sdkVersion"
     )
 
+    /**
+     * Fetches the rules: the API says where the rules file is, then the file is downloaded from there.
+     * A 401, 403 or 404 from either request fails at once. Other failures get 3 attempts.
+     *
+     * @throws FetchRulesException with the HTTP status of the last attempt, if it got one.
+     */
     public open fun getRules(): RulesResponse {
         var lastException: Exception? = null
 
-        repeat(MAX_RETRIES) { index ->
+        for (index in 0 until MAX_RETRIES) {
             try {
                 if (index > 0) {
                     val delay = BASE_RETRY_DELAY_MS * (1 shl (index - 1))
@@ -66,12 +72,22 @@ public open class ApiClient(
                 throw FetchRulesException("Interrupted while fetching rules", exception)
             } catch (exception: Exception) {
                 lastException = exception
+                if (isRejection(exception)) {
+                    logger.warn("${exception.message}, not retrying")
+                    break
+                }
                 logger.warn("Failed to fetch rules attempt ${index + 1}/$MAX_RETRIES")
             }
         }
 
-        throw FetchRulesException("Failed to fetch rules after retries", lastException ?: RuntimeException("Unknown error"))
+        val cause = lastException ?: RuntimeException("Unknown error")
+        val message = if (isRejection(cause)) "Failed to fetch rules: ${cause.message}" else "Failed to fetch rules after retries"
+        throw FetchRulesException(message, (cause as? FetchRulesException)?.statusCode, cause)
     }
+
+    /** A bad key, a suspended account or a missing file: asking again can't change the answer. */
+    private fun isRejection(exception: Exception): Boolean =
+        exception is FetchRulesException && exception.statusCode in REJECTION_STATUSES
 
     public open fun reportUsage(key: String, context: Context?, defaultValue: Any? = null): Unit {
         if (!usageReportingEnabled) {
@@ -189,6 +205,7 @@ public open class ApiClient(
         private const val USAGE_THREADS: Int = 8
         private const val USAGE_QUEUE_LIMIT: Int = 10_000
         private const val DRAIN_BUFFER_BYTES: Int = 4096
+        private val REJECTION_STATUSES: Set<Int> = setOf(401, 403, 404)
 
         /** Sends usage reports off the caller's thread. Shared by every client. */
         private val usageExecutor: ThreadPoolExecutor = newUsageExecutor(USAGE_THREADS, USAGE_QUEUE_LIMIT)

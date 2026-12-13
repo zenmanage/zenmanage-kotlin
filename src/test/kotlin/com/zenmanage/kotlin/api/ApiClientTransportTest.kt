@@ -153,12 +153,77 @@ class ApiClientTransportTest {
     }
 
     @Test
-    fun rulesFetchReportsTheStatusAfterEveryRetry() {
-        serve("/v1/flag-json") { respond(it, 401, """{"message":"Unauthenticated."}""") }
+    fun a401IsNotRetried() = assertRejectedAtOnce(401)
+
+    @Test
+    fun a403IsNotRetried() = assertRejectedAtOnce(403)
+
+    @Test
+    fun a404IsNotRetried() = assertRejectedAtOnce(404)
+
+    @Test
+    fun a401FromTheCdnIsNotRetried() = assertRejectedByTheCdnAtOnce(401)
+
+    @Test
+    fun a403FromTheCdnIsNotRetried() = assertRejectedByTheCdnAtOnce(403)
+
+    @Test
+    fun a404FromTheCdnIsNotRetried() = assertRejectedByTheCdnAtOnce(404)
+
+    @Test
+    fun a429IsTriedThreeTimes() = assertTriedThreeTimes(429)
+
+    @Test
+    fun a500IsTriedThreeTimes() = assertTriedThreeTimes(500)
+
+    @Test
+    fun aRejectionAfterAServerErrorStopsThere() {
+        serve("/v1/flag-json") { respond(it, if (seen.size == 1) 500 else 401) }
 
         val error = assertThrows<FetchRulesException> { client().getRules() }
 
-        assertThat((error.cause as FetchRulesException).statusCode).isEqualTo(401)
+        assertThat(error.statusCode).isEqualTo(401)
+        assertThat(seen).hasSize(2)
+    }
+
+    @Test
+    fun aFailureWithoutAnAnswerHasNoStatus() {
+        server.stop(0)
+
+        val error = assertThrows<FetchRulesException> { client().getRules() }
+
+        assertThat(error.statusCode).isNull()
+        assertThat(error.cause).isNotNull()
+    }
+
+    private fun assertRejectedAtOnce(status: Int) {
+        serve("/v1/flag-json") { respond(it, status, """{"message":"No."}""") }
+
+        val error = assertThrows<FetchRulesException> { client().getRules() }
+
+        assertThat(error.statusCode).isEqualTo(status)
+        assertThat((error.cause as FetchRulesException).statusCode).isEqualTo(status)
+        assertThat(error.message).isEqualTo("Failed to fetch rules: API metadata request failed with status $status")
+        assertThat(seen).hasSize(1)
+    }
+
+    private fun assertRejectedByTheCdnAtOnce(status: Int) {
+        serve("/v1/flag-json") { respond(it, 200, """{"data":{"cdn":"$endpoint","path":"/rules.json"}}""") }
+        serve("/rules.json") { respond(it, status) }
+
+        val error = assertThrows<FetchRulesException> { client().getRules() }
+
+        assertThat(error.statusCode).isEqualTo(status)
+        assertThat(seen.map { it.path }).containsExactly("/v1/flag-json", "/rules.json")
+    }
+
+    private fun assertTriedThreeTimes(status: Int) {
+        serve("/v1/flag-json") { respond(it, status) }
+
+        val error = assertThrows<FetchRulesException> { client().getRules() }
+
+        assertThat(error.statusCode).isEqualTo(status)
+        assertThat((error.cause as FetchRulesException).statusCode).isEqualTo(status)
         assertThat(seen).hasSize(3)
     }
 

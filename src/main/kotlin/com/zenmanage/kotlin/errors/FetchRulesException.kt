@@ -14,4 +14,8 @@ public class FetchRulesException : ZenmanageException {
     public constructor(message: String, cause: Throwable) : super(message, cause) {
         statusCode = null
     }
+
+    internal constructor(message: String, statusCode: Int?, cause: Throwable) : super(message, cause) {
+        this.statusCode = statusCode
+    }
 }
