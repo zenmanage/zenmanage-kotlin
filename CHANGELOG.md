@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- A rules request that answers 401, 403 or 404 is no longer retried. The SDK made 3 requests; it now makes one, then serves your defaults. 429, 5xx and network errors still get 3 attempts.
+- `FetchRulesException.statusCode` now holds the HTTP status of the last attempt. It was `null` on the exception `getRules()` threw.
+
 ## [3.0.0] - 2026-12-11
 
 ### Changed
