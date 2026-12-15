@@ -108,6 +108,10 @@ val config = zenmanage.flags()
 
 `asJson()` decodes both JSON objects (as `Map<String, Any?>`) and JSON arrays (as `List<Any?>`).
 
+### Flags the SDK can't read
+
+A flag the SDK can't read, such as one with no published value or a type added after your SDK release, is treated as missing: `single()` serves your default and `all()` leaves it out. The other flags are served as usual, and the skipped flag's key is logged as a warning. Pass a default to `single()`, or set a `DefaultsCollection`, because a missing flag with no default throws `EvaluationException`.
+
 ### Percentage Rollouts
 
 ```kotlin

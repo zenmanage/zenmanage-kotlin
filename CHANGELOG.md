@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- One flag the SDK can't read, such as a flag with no `type`, no `target` or a `target` of `[]`, no longer makes the whole rules file fail to load or gets served as an empty value. That flag is treated as missing (`single()` serves your default and `all()` leaves it out), every other flag still evaluates, and a cached rules file is kept. The skipped flag's key is logged as a warning. A missing flag with no default still throws `EvaluationException`.
+- A rollout percentage outside 0 to 100 no longer makes `single()` and `all()` throw. Below 0 includes nobody, and above 100 includes everyone with an identifier. `RolloutBucketer.isInBucket()` no longer throws for such a percentage either.
+
 ## [3.0.1] - 2026-12-13
 
 ### Fixed
