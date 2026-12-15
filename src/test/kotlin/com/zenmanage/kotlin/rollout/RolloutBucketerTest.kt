@@ -20,12 +20,16 @@ class RolloutBucketerTest {
 
     @Test
     fun percentageAbove100IncludesEveryIdentifier() {
-        (1..200).forEach { assertTrue(RolloutBucketer.isInBucket("s", "user-$it", 150.0)) }
+        for (user in 1..200) {
+            assertTrue(RolloutBucketer.isInBucket("s", "user-$user", 150.0))
+        }
         assertFalse(RolloutBucketer.isInBucket("s", null, 150.0))
     }
 
     @Test
     fun percentageBelow0IncludesNobody() {
-        (1..200).forEach { assertFalse(RolloutBucketer.isInBucket("s", "user-$it", -50.0)) }
+        for (user in 1..200) {
+            assertFalse(RolloutBucketer.isInBucket("s", "user-$user", -50.0))
+        }
     }
 }
