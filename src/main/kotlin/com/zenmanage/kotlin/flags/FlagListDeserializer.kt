@@ -1,6 +1,7 @@
 package com.zenmanage.kotlin.flags
 
 import com.fasterxml.jackson.core.JsonParser
+import com.fasterxml.jackson.core.JsonToken
 import com.fasterxml.jackson.databind.DeserializationContext
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.JsonNode
@@ -17,7 +18,7 @@ import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 internal class FlagListDeserializer : StdDeserializer<List<FlagData>>(List::class.java) {
     override fun deserialize(p: JsonParser, ctx: DeserializationContext): List<FlagData> {
         if (!p.isExpectedStartArrayToken) {
-            ctx.reportWrongTokenException(this, p.currentToken(), "The flags of a rules file must be a list")
+            ctx.reportWrongTokenException(this, JsonToken.START_ARRAY, "The flags of a rules file must be a list")
         }
 
         val flags: JsonNode = p.codec.readTree(p)
