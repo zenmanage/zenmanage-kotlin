@@ -1,9 +1,8 @@
 package com.zenmanage.kotlin.rollout
 
-import com.zenmanage.kotlin.errors.EvaluationException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class RolloutBucketerTest {
@@ -20,16 +19,13 @@ class RolloutBucketerTest {
     }
 
     @Test
-    fun invalidPercentageThrows() {
-        assertThrows(EvaluationException::class.java) {
-            RolloutBucketer.isInBucket("s", "u", 101.0)
-        }
+    fun percentageAbove100IncludesEveryIdentifier() {
+        (1..200).forEach { assertTrue(RolloutBucketer.isInBucket("s", "user-$it", 150.0)) }
+        assertFalse(RolloutBucketer.isInBucket("s", null, 150.0))
     }
 
     @Test
-    fun negativePercentageThrows() {
-        assertThrows(EvaluationException::class.java) {
-            RolloutBucketer.isInBucket("s", "u", -0.5)
-        }
+    fun percentageBelow0IncludesNobody() {
+        (1..200).forEach { assertFalse(RolloutBucketer.isInBucket("s", "user-$it", -50.0)) }
     }
 }

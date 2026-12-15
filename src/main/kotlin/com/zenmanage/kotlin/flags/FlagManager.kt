@@ -24,16 +24,22 @@ public class FlagManager(
 ) {
     public fun all(): List<Flag> {
         ensureRulesLoaded()
-        return sharedState.flags.orEmpty().filter { it.type != FlagType.UNKNOWN }.map(::evaluateFlag)
+        return sharedState.flags.orEmpty()
+            .filter { it.type != FlagType.UNKNOWN }
+            .map(::evaluateFlag)
+            .filter(::hasUsableValue)
     }
 
     public fun single(key: String): Flag = single(key, null)
 
     public fun single(key: String, defaultValue: Any?): Flag {
-        val matched = loadFlagsOrFallBackToDefaults().firstOrNull { it.key == key && it.type != FlagType.UNKNOWN }
-        if (matched != null) {
+        val evaluated = loadFlagsOrFallBackToDefaults()
+            .firstOrNull { it.key == key && it.type != FlagType.UNKNOWN }
+            ?.let(::evaluateFlag)
+            ?.takeIf(::hasUsableValue)
+        if (evaluated != null) {
             reportUsage(key, usageContext(), resolveEffectiveDefault(key, defaultValue))
-            return evaluateFlag(matched)
+            return evaluated
         }
 
         if (defaultValue != null) {
@@ -111,7 +117,7 @@ public class FlagManager(
                 val cachedFlags = cachedResponse.flags
                 if (cachedFlags != null) {
                     val flags = cachedFlags.map(Flag::fromData)
-                    logUnknownFlagTypes(flags)
+                    logUnreadableFlags(flags)
                     sharedState.flags = flags
                     return
                 }
@@ -126,7 +132,7 @@ public class FlagManager(
     private fun loadRulesFromApi(): Unit {
         val response = apiClient.getRules()
         val flags = response.flags.orEmpty().map(Flag::fromData)
-        logUnknownFlagTypes(flags)
+        logUnreadableFlags(flags)
         sharedState.flags = flags
 
         runCatching {
@@ -136,9 +142,30 @@ public class FlagManager(
         }
     }
 
-    private fun logUnknownFlagTypes(flags: List<Flag>): Unit {
-        flags.filter { it.type == FlagType.UNKNOWN }.forEach { flag ->
-            logger.warn("Flag '${flag.key}' has an unrecognized type; falling back to the caller's default value")
+    private fun logUnreadableFlags(flags: List<Flag>): Unit {
+        flags.forEach { flag ->
+            if (flag.type == FlagType.UNKNOWN) {
+                logger.warn("Flag '${flag.key}' can't be read; falling back to the caller's default value")
+            } else if (flag.rollout == null && !hasUsableValue(flag)) {
+                logger.warn("Flag '${flag.key}' has no usable value; falling back to the caller's default value")
+            }
+        }
+    }
+
+    /**
+     * Whether the flag holds a value of its own type. A flag without one, such as a flag with no
+     * published value, is served like a missing flag. Call this on an evaluated flag: a rollout or
+     * a rule can supply the value.
+     */
+    private fun hasUsableValue(flag: Flag): Boolean {
+        val value = flag.target?.value?.value ?: return false
+
+        return when (flag.type) {
+            FlagType.BOOLEAN -> value.booleanValue != null
+            FlagType.STRING -> value.stringValue != null
+            FlagType.NUMBER -> value.numberValue != null
+            FlagType.JSON -> value.jsonValue != null
+            FlagType.UNKNOWN -> false
         }
     }
 
