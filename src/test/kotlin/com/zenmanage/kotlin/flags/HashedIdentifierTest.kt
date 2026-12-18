@@ -265,6 +265,35 @@ class HashedIdentifierTest {
     }
 
     @Test
+    fun aSegmentWithAMemberTheSdkCantReadMatchesNobodyAsItDidBefore() {
+        val readable = member("user-123")
+        listOf("7", "null", """{"type":"user"}""", """["x"]""").forEach { malformed ->
+            val flags = cached(
+                file(
+                    sha256Marker(),
+                    flag("in", "segment", "in", "[$readable,$malformed]"),
+                    flag("notin", "segment", "notin", "[$readable,$malformed]"),
+                ),
+            )
+
+            listOf("user-123", "user-456").forEach { identifier ->
+                assertThat(served(flags, "in", user(identifier))).describedAs("in $identifier with $malformed").isEqualTo("fallback")
+                assertThat(served(flags, "notin", user(identifier))).describedAs("notin $identifier with $malformed").isEqualTo("fallback")
+            }
+        }
+    }
+
+    @Test
+    fun theRulesResponseOfEarlierReleasesStillLinks() {
+        val constructor = RulesResponse::class.java.getConstructor(String::class.java, List::class.java)
+        val response = constructor.newInstance("1", emptyList<FlagData>())
+        val copy = RulesResponse::class.java.getMethod("copy", String::class.java, List::class.java)
+            .invoke(response.copy(identifierHash = IdentifierHash("sha256", SALT)), "2", emptyList<FlagData>())
+
+        assertThat(copy).isEqualTo(RulesResponse("2", emptyList(), IdentifierHash("sha256", SALT)))
+    }
+
+    @Test
     fun aRolloutBucketsTheRawIdentifier() {
         val rollout = """{"salt":"rollout-salt","percentage":50,"rules":[],"target":{"value":{"value":{"string":"in"}}}}"""
         val flags = cached(
