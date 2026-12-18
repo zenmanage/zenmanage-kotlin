@@ -146,7 +146,7 @@ public class FlagManager(
         flags.forEach { flag ->
             if (flag.type == FlagType.UNKNOWN) {
                 logger.warn("Flag '${flag.key}' can't be read; falling back to the caller's default value")
-            } else if (flag.rollout == null && !hasUsableValue(flag)) {
+            } else if (!hasContent(flag.rollout?.target) && !hasUsableValue(flag)) {
                 logger.warn("Flag '${flag.key}' has no usable value; falling back to the caller's default value")
             }
         }
@@ -169,11 +169,15 @@ public class FlagManager(
         }
     }
 
+    private fun hasContent(target: FlagTarget?): Boolean = target?.value?.value?.hasContent() == true
+
     private fun evaluateFlag(flag: Flag): Flag {
         var target = flag.target
         var rules = flag.rules
 
-        val rollout = flag.rollout
+        // A rollout with no value of its own is ignored, rules and all. One whose value this release
+        // can't read still counts: the flag is then missing for the contexts it serves.
+        val rollout = flag.rollout?.takeIf { hasContent(it.target) }
         if (rollout != null) {
             val inBucket = RolloutBucketer.isInBucket(rollout.salt, context.identifier, rollout.percentage)
             if (inBucket) {
