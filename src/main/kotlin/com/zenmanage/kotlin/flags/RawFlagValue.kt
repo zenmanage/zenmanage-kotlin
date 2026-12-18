@@ -44,10 +44,11 @@ public data class RawFlagValue(
 
     /**
      * Whether the wrapper holds anything at all, readable or not. An empty wrapper is a rollout or a
-     * rule with no value of its own; a wrapper with a value this release can't read has content.
+     * rule with no value of its own; a wrapper with a value this release can't read has content. A
+     * key set to `null` holds nothing, known or not.
      */
     internal fun hasContent(): Boolean =
-        booleanValue != null || stringValue != null || numberValue != null || jsonValue != null || unknownValues.isNotEmpty()
+        booleanValue != null || stringValue != null || numberValue != null || jsonValue != null || unknownValues.values.any { it != null }
 
 
     public fun toKotlinValue(): Any {

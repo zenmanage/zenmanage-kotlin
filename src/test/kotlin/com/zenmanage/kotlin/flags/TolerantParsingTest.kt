@@ -174,11 +174,28 @@ class TolerantParsingTest {
             """{"value":[]}""",
             """{"value":{}}""",
             """{"value":{"value":{}}}""",
+            """{"value":{"value":{"duration":null}}}""",
             null,
         ).forEach { rolloutTarget ->
             assertThat(gradual(cached(baseWithRollout(rolloutTarget)))).describedAs("rollout target: $rolloutTarget").isEqualTo("base")
             assertThat(cached(baseWithRollout(rolloutTarget)).all().map { it.key }).containsExactly("gradual")
         }
+    }
+
+    @Test
+    fun aFlagWithNoUsableValueIsLoggedUnlessItsRolloutCanServeIt() {
+        val noBase = """{"type":"string","key":"%s","rules":[],"rollout":{"target":%s,"rules":[],"percentage":100,"salt":"s"}}"""
+        val readable = """{"value":{"value":{"string":"new"}}}"""
+
+        cached(noBase.format("valueless", "[]"), noBase.format("served", readable)).all()
+
+        assertThat(warnings).anyMatch { it.contains("'valueless' has no usable value") }
+        assertThat(warnings).noneMatch { it.contains("'served'") }
+
+        warnings.clear()
+        cached(baseWithRollout("[]")).all()
+
+        assertThat(warnings).isEmpty()
     }
 
     @Test
