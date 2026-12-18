@@ -31,7 +31,7 @@ class TolerantParsingTest {
     /** A manager whose cache holds the file, with an API that can't be reached. */
     private fun cached(vararg flags: String): FlagManager {
         val cache = InMemoryCache()
-        cache.set("zenmanage_rules", file(*flags), 60)
+        cache.set("zenmanage_rules_v2", file(*flags), 60)
         return manager(cache, StubApiClient(null))
     }
 
@@ -148,7 +148,7 @@ class TolerantParsingTest {
     @Test
     fun aFileWhoseFlagsAreNotAListIsStillRejected() {
         val cache = InMemoryCache()
-        cache.set("zenmanage_rules", """{"version":"1","flags":{}}""", 60)
+        cache.set("zenmanage_rules_v2", """{"version":"1","flags":{}}""", 60)
 
         assertThrows(FetchRulesException::class.java) { manager(cache, StubApiClient(null)).all() }
         assertThat(warnings).anyMatch { it.contains("Failed to parse cached rules") }
