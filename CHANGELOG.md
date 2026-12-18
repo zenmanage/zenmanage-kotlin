@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- A flag with a base value and an active rollout that has no value of its own now serves the base value to people inside the rollout. Before, the flag read as missing for them, so `single()` served your default and `all()` left it out. A rollout with no value of its own is ignored, rules and all, as in the Java and JavaScript SDKs. A rollout whose value this release can't read still makes the flag missing for the people it serves.
+
 ## [3.0.2] - 2026-12-14
 
 ### Fixed

@@ -154,6 +154,77 @@ class TolerantParsingTest {
         assertThat(warnings).anyMatch { it.contains("Failed to parse cached rules") }
     }
 
+    private fun baseWithRollout(rolloutTarget: String?, rules: String = "[]", percentage: Int = 100): String {
+        val target = if (rolloutTarget == null) "" else """"target":$rolloutTarget,"""
+
+        return """{"type":"string","key":"gradual","target":{"value":{"value":{"string":"base"}}},"rules":[],""" +
+            """"rollout":{$target"rules":$rules,"percentage":$percentage,"salt":"s"}}"""
+    }
+
+    private fun gradual(flags: FlagManager) =
+        flags.withContext(Context("user", identifier = "u1")).single("gradual", "fallback").asString()
+
+    @Test
+    fun aRolloutWithNoValueOfItsOwnIsIgnored() {
+        listOf(
+            "[]",
+            "{}",
+            "null",
+            """{"value":null}""",
+            """{"value":[]}""",
+            """{"value":{}}""",
+            """{"value":{"value":{}}}""",
+            null,
+        ).forEach { rolloutTarget ->
+            assertThat(gradual(cached(baseWithRollout(rolloutTarget)))).describedAs("rollout target: $rolloutTarget").isEqualTo("base")
+            assertThat(cached(baseWithRollout(rolloutTarget)).all().map { it.key }).containsExactly("gradual")
+        }
+    }
+
+    @Test
+    fun theRulesOfARolloutWithNoValueAreIgnoredToo() {
+        val rules = """[{"criteria":{"selector":"context","comparer":"equal","values":["u1"]},"value":{"value":{"string":"rule"}}}]"""
+
+        assertThat(gradual(cached(baseWithRollout("[]", rules)))).isEqualTo("base")
+    }
+
+    @Test
+    fun aRolloutWithAValueStillServesItInsideTheRolloutOnly() {
+        val rolloutTarget = """{"value":{"value":{"string":"new"}}}"""
+
+        assertThat(gradual(cached(baseWithRollout(rolloutTarget, percentage = 100)))).isEqualTo("new")
+        assertThat(gradual(cached(baseWithRollout(rolloutTarget, percentage = 0)))).isEqualTo("base")
+    }
+
+    @Test
+    fun aRolloutValueTheSdkCantReadStillMakesTheFlagMissingForPeopleInsideIt() {
+        val unreadable = """{"value":{"value":{"duration":"PT5S"}}}"""
+
+        val inside = cached(baseWithRollout(unreadable, percentage = 100))
+        assertThat(gradual(inside)).isEqualTo("fallback")
+        assertThat(inside.withContext(Context("user", identifier = "u1")).all()).isEmpty()
+
+        assertThat(gradual(cached(baseWithRollout(unreadable, percentage = 0)))).isEqualTo("base")
+    }
+
+    @Test
+    fun aValueTheSdkCantReadIsStillUnreadableOnceItHasBeenThroughTheCache() {
+        val mapper = jacksonObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+        val response = mapper.readValue(
+            file(baseWithRollout("""{"value":{"value":{"duration":"PT5S"}}}"""), baseWithRollout("[]").replace("gradual", "valueless")),
+            RulesResponse::class.java,
+        )
+        val cache = InMemoryCache()
+
+        listOf(StubApiClient(response), StubApiClient(null)).forEach { apiClient ->
+            val flags = manager(cache, apiClient).withContext(Context("user", identifier = "u1"))
+
+            assertThat(flags.single("gradual", "fallback").asString()).isEqualTo("fallback")
+            assertThat(flags.single("valueless", "fallback").asString()).isEqualTo("base")
+            assertThat(flags.all().map { it.key }).containsExactly("valueless")
+        }
+    }
+
     private class StubApiClient(private val response: RulesResponse?) : ApiClient(
         environmentToken = "srv_test",
         apiEndpoint = "https://example.invalid",
