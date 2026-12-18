@@ -42,7 +42,9 @@ class HashedIdentifierTest {
     private fun member(identifier: String, type: String? = "user", salt: String = SALT): String =
         """{"identifier":"${digest(identifier, salt)}","type":${type?.let { "\"$it\"" }}}"""
 
-    private fun file(marker: String?, vararg flags: String): String {
+    private fun file(marker: String?, vararg flags: String): String = fileOf(marker, flags.toList())
+
+    private fun fileOf(marker: String?, flags: List<String>): String {
         val identifierHash = marker?.let { ""","identifier_hash":$it""" }.orEmpty()
         return """{"version":"2026-02-24"$identifierHash,"flags":[${flags.joinToString(",")}]}"""
     }
@@ -321,15 +323,10 @@ class HashedIdentifierTest {
 
     @Test
     fun aComparerThatIsNotAMembershipTestMatchesNothingAgainstAHashedList() {
-        val flags = cached(
-            file(
-                sha256Marker(),
-                *listOf("contains", "notcontains", "startswith", "notstartswith", "endswith", "notendswith", "gt", "lte")
-                    .map { flag(it, "context", it, "[${member("user-123")}]") }.toTypedArray(),
-            ),
-        )
+        val comparers = listOf("contains", "notcontains", "startswith", "notstartswith", "endswith", "notendswith", "gt", "lte")
+        val flags = cached(fileOf(sha256Marker(), comparers.map { flag(it, "context", it, "[${member("user-123")}]") }))
 
-        listOf("contains", "notcontains", "startswith", "notstartswith", "endswith", "notendswith", "gt", "lte").forEach {
+        comparers.forEach {
             assertThat(served(flags, it, user("user-123"))).describedAs(it).isEqualTo("fallback")
             assertThat(served(flags, it, user("user-456"))).describedAs(it).isEqualTo("fallback")
         }
