@@ -23,19 +23,20 @@ public class FlagManager(
     private val objectMapper: ObjectMapper = jacksonObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
 ) {
     public fun all(): List<Flag> {
-        ensureRulesLoaded()
-        return sharedState.flags.orEmpty()
+        val rules = ensureRulesLoaded()
+        return rules.flags
             .filter { it.type != FlagType.UNKNOWN }
-            .map(::evaluateFlag)
+            .map { evaluateFlag(it, rules.identifiers) }
             .filter(::hasUsableValue)
     }
 
     public fun single(key: String): Flag = single(key, null)
 
     public fun single(key: String, defaultValue: Any?): Flag {
-        val evaluated = loadFlagsOrFallBackToDefaults()
-            .firstOrNull { it.key == key && it.type != FlagType.UNKNOWN }
-            ?.let(::evaluateFlag)
+        val rules = loadRulesOrFallBackToDefaults()
+        val evaluated = rules?.flags
+            ?.firstOrNull { it.key == key && it.type != FlagType.UNKNOWN }
+            ?.let { evaluateFlag(it, rules.identifiers) }
             ?.takeIf(::hasUsableValue)
         if (evaluated != null) {
             reportUsage(key, usageContext(), resolveEffectiveDefault(key, defaultValue))
@@ -88,58 +89,65 @@ public class FlagManager(
     }
 
     /**
-     * Load the current flag set, falling back to an empty list (so [single] falls through to its
-     * own default handling) if rule-loading fails outright — for example an unreachable/invalid
-     * environment key. Mirrors the reference PHP SDK's `loadFlagsOrFallBackToDefaults()`: an
-     * inline or [DefaultsCollection] default supplied to [single] must still be served even when
-     * the rules fetch itself throws, rather than that exception propagating out of [single].
+     * Load the current rules, falling back to null (so [single] falls through to its own default
+     * handling) if rule-loading fails outright — for example an unreachable/invalid environment
+     * key. Mirrors the reference PHP SDK's `loadFlagsOrFallBackToDefaults()`: an inline or
+     * [DefaultsCollection] default supplied to [single] must still be served even when the rules
+     * fetch itself throws, rather than that exception propagating out of [single].
      */
-    private fun loadFlagsOrFallBackToDefaults(): List<Flag> {
-        return runCatching {
-            ensureRulesLoaded()
-            sharedState.flags.orEmpty()
-        }.getOrElse { e ->
+    private fun loadRulesOrFallBackToDefaults(): LoadedRules? {
+        return runCatching { ensureRulesLoaded() }.getOrElse { e ->
             logger.warn("Failed to load rules, falling back to configured defaults: ${e.message}")
-            emptyList()
+            null
         }
     }
 
     @Synchronized
-    private fun ensureRulesLoaded(): Unit {
-        if (sharedState.flags != null) {
-            return
-        }
+    private fun ensureRulesLoaded(): LoadedRules {
+        sharedState.rules?.let { return it }
 
         cache.get(CACHE_KEY)?.let { cached ->
             runCatching {
                 objectMapper.readValue(cached, RulesResponse::class.java)
             }.onSuccess { cachedResponse ->
-                val cachedFlags = cachedResponse.flags
-                if (cachedFlags != null) {
-                    val flags = cachedFlags.map(Flag::fromData)
-                    logUnreadableFlags(flags)
-                    sharedState.flags = flags
-                    return
+                if (cachedResponse.flags != null) {
+                    return use(cachedResponse)
                 }
             }.onFailure {
                 logger.warn("Failed to parse cached rules")
             }
         }
 
-        loadRulesFromApi()
+        return loadRulesFromApi()
     }
 
-    private fun loadRulesFromApi(): Unit {
-        val response = apiClient.getRules()
+    /** Makes the flags of the file and how it lists identifiers current, in one step. */
+    private fun use(response: RulesResponse): LoadedRules {
         val flags = response.flags.orEmpty().map(Flag::fromData)
         logUnreadableFlags(flags)
-        sharedState.flags = flags
+
+        val identifiers = IdentifierMatching.of(response.identifierHash)
+        if (identifiers == IdentifierMatching.Unmatchable) {
+            logger.warn(
+                "The rules hash identifiers in a way this SDK version can't match, so no context or segment rule " +
+                    "will match. Update the Zenmanage SDK."
+            )
+        }
+
+        return LoadedRules(flags, identifiers).also { sharedState.rules = it }
+    }
+
+    private fun loadRulesFromApi(): LoadedRules {
+        val response = apiClient.getRules()
+        val rules = use(response)
 
         runCatching {
             cache.set(CACHE_KEY, objectMapper.writeValueAsString(response), cacheTtlSeconds.toLong())
         }.onFailure {
             logger.warn("Failed to serialize rules for cache")
         }
+
+        return rules
     }
 
     private fun logUnreadableFlags(flags: List<Flag>): Unit {
@@ -171,7 +179,7 @@ public class FlagManager(
 
     private fun hasContent(target: FlagTarget?): Boolean = target?.value?.value?.hasContent() == true
 
-    private fun evaluateFlag(flag: Flag): Flag {
+    private fun evaluateFlag(flag: Flag, identifiers: IdentifierMatching): Flag {
         var target = flag.target
         var rules = flag.rules
 
@@ -190,7 +198,7 @@ public class FlagManager(
             return flag.copy(target = target, rules = rules)
         }
 
-        val matchedRule = ruleEngine.evaluate(rules, context)
+        val matchedRule = ruleEngine.evaluate(rules, context, identifiers)
         if (matchedRule?.value?.value != null) {
             val remappedTarget = mapRuleValueOntoTarget(target, matchedRule.value!!)
             return flag.copy(target = remappedTarget, rules = rules)
@@ -239,10 +247,23 @@ public class FlagManager(
     }
 
     public class SharedState {
-        var flags: List<Flag>? = null
+        /** The flags and how their file lists identifiers. Replaced as one. */
+        @Volatile
+        internal var rules: LoadedRules? = null
+
+        /** The flags of the rules in memory. Setting them says the file lists identifiers as they are. */
+        public var flags: List<Flag>?
+            get() = rules?.flags
+            set(value) {
+                rules = value?.let { LoadedRules(it, IdentifierMatching.Raw) }
+            }
     }
 
     private companion object {
-        private const val CACHE_KEY: String = "zenmanage_rules"
+        /**
+         * Releases before hashed identifiers cached their rules under `zenmanage_rules`. A new key means one of
+         * them never reads hashed rules after a downgrade.
+         */
+        private const val CACHE_KEY: String = "zenmanage_rules_v2"
     }
 }

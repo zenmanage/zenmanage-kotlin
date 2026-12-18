@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- The SDK can evaluate rules files that list identifiers as hashes. The API is starting to hash the identifiers of context and segment rules, so that the rules file no longer lists who you target in plain text. This is not encryption: someone who already knows or can guess an identifier can still check whether it is listed. When a file says its identifiers are hashed, the SDK hashes your context's identifier the same way (SHA-256 of the file's salt and the identifier) before comparing. Your code doesn't change, and percentage rollouts still use the identifier as you set it. A file that hashes identifiers in a way this version doesn't know matches no context or segment rule, and the SDK logs a warning. It works the same on the JVM and on Android.
+- `RulesResponse.identifierHash` holds the marker a rules file carries when it hashes identifiers.
+
+### Changed
+
+- Rules are now cached under the key `zenmanage_rules_v2` (before, `zenmanage_rules`), so that an older version of the SDK never reads hashed rules after a downgrade. The first load after you upgrade fetches the rules from the API. If your own code reads, writes or deletes the cached rules by name, use the new key.
+
 ### Fixed
 
 - A flag with a base value and an active rollout that has no value of its own now serves the base value to people inside the rollout. Before, the flag read as missing for them, so `single()` served your default and `all()` left it out. A rollout with no value of its own is ignored, rules and all, as in the Java and JavaScript SDKs. A rollout whose value this release can't read still makes the flag missing for the people it serves.

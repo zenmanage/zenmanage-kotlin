@@ -187,6 +187,12 @@ fun createZenmanage(appContext: Context): Zenmanage {
 }
 ```
 
+### Hashed identifiers
+
+The rules file can list the identifiers of your context and segment rules as hashes, so that it doesn't list who you target in plain text. When it does, the SDK hashes your context's identifier the same way (SHA-256 of the file's salt and the identifier) before comparing. Your code doesn't change, and percentage rollouts still use the identifier as you set it. A file that hashes identifiers in a way the SDK doesn't know matches no context or segment rule, and the SDK logs a warning. This is not encryption: someone who already knows or can guess an identifier can still check whether it is listed.
+
+The rules are cached under the key `zenmanage_rules_v2`. If your own code reads, writes or deletes the cached rules by name, use that key.
+
 ## Java Interop
 
 The API is intentionally Java-friendly:

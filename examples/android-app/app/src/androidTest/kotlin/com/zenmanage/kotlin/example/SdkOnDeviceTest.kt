@@ -106,6 +106,25 @@ class SdkOnDeviceTest {
         assertTrue(Zenmanage(config.build()).flags().single("bool-flag", false).isEnabled())
     }
 
+    @Test
+    fun matchesHashedIdentifiersAndReadsThemBackFromTheSharedPreferencesCache() {
+        server.close()
+        server = FakeZenmanageServer(HASHED_RULES)
+        val config = config().withCache(SharedPreferencesCache(preferences))
+        val zenmanage = Zenmanage(config.build()).flags()
+
+        assertEquals("matched", zenmanage.withContext(context).single("hashed-flag", "default").asString())
+        assertEquals("fallthrough", zenmanage.withContext(Context.single("user", "user-2")).single("hashed-flag", "default").asString())
+        // Matched with a digest of a name only the Android UTF-8 encoder can get wrong.
+        assertEquals("matched", zenmanage.withContext(Context.single("user", "Zoë 日本")).single("hashed-flag", "default").asString())
+
+        server.close()
+        val cached = Zenmanage(config.build()).flags()
+        assertEquals("matched", cached.withContext(context).single("hashed-flag", "default").asString())
+        assertEquals("fallthrough", cached.withContext(Context.single("user", "user-2")).single("hashed-flag", "default").asString())
+        assertTrue(preferences.getString("zenmanage:zenmanage_rules_v2:value", null)!!.contains("identifier_hash"))
+    }
+
     private fun config(): ConfigBuilder = ConfigBuilder.create()
         .withEnvironmentToken("mob_test")
         .withApiEndpoint(server.endpoint)
@@ -133,6 +152,33 @@ class SdkOnDeviceTest {
     }
 
     private companion object {
+        /** Identifiers listed as the SHA-256 of `0123456789abcdef0123456789abcdef:<identifier>`. */
+        private val HASHED_RULES = """
+            {
+              "version": "1",
+              "identifier_hash": { "algorithm": "sha256", "salt": "0123456789abcdef0123456789abcdef" },
+              "flags": [
+                {
+                  "version": "1", "type": "string", "key": "hashed-flag", "name": "hashed-flag",
+                  "target": { "value": { "value": { "string": "fallthrough" } } },
+                  "rules": [
+                    {
+                      "position": 1,
+                      "criteria": {
+                        "selector": "context", "selector_subtype": null, "comparer": "in",
+                        "values": [
+                          { "identifier": "6fef94d3fa62ad6e494b6a51d1e414335b06c1a65864b81737de6aaa92c68718", "type": "user" },
+                          { "identifier": "7f75391664af5438f659e8f3fb431c4654e8f4142aa7a3813258c7a841ced439", "type": "user" }
+                        ]
+                      },
+                      "value": { "value": { "string": "matched" } }
+                    }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
         private val RULES = """
             {
               "version": "1",
