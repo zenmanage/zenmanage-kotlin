@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.1.1] - 2026-12-27
+
+### Changed
+
+- Updated Jackson (`jackson-databind` and `jackson-module-kotlin`) from 2.23.0 to 2.23.1. Both are `api` dependencies, so apps pick up the new version transitively. No SDK API changes.
+- Updated the `gradle/actions/setup-gradle` action (6.4.1 to 6.5.0) that CI and publishing use.
+
 ## [3.1.0] - 2026-12-20
 
 ### Added
