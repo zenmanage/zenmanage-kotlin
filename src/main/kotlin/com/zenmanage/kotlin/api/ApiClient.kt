@@ -6,10 +6,13 @@ import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.zenmanage.kotlin.config.Logger
+import com.zenmanage.kotlin.config.safely
 import com.zenmanage.kotlin.context.Context
 import com.zenmanage.kotlin.errors.FetchRulesException
 import com.zenmanage.kotlin.errors.InvalidRulesException
 import com.zenmanage.kotlin.flags.RulesResponse
+import java.io.IOException
+import java.io.InterruptedIOException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.util.concurrent.LinkedBlockingQueue
@@ -43,7 +46,8 @@ public open class ApiClient(
      * Fetches the rules: the API says where the rules file is, then the file is downloaded from there.
      * A 401, 403 or 404 from either request fails at once. Other failures get 3 attempts.
      *
-     * @throws FetchRulesException with the HTTP status of the last attempt, if it got one.
+     * @throws FetchRulesException with the HTTP status of the last attempt, if it got one. If the thread is interrupted,
+     *     its cause is an [InterruptedException]. A request in progress is finished first.
      */
     public open fun getRules(): RulesResponse {
         var lastException: Exception? = null
@@ -67,16 +71,17 @@ public open class ApiClient(
                 }
 
                 return rules
-            } catch (exception: InterruptedException) {
-                Thread.currentThread().interrupt()
-                throw FetchRulesException("Interrupted while fetching rules", exception)
             } catch (exception: Exception) {
+                if (isInterrupt(exception)) {
+                    Thread.currentThread().interrupt()
+                    throw FetchRulesException("Interrupted while fetching rules", asInterrupt(exception))
+                }
                 lastException = exception
                 if (isRejection(exception)) {
-                    logger.warn("${exception.message}, not retrying")
+                    logger.safely { warn("Failed to fetch rules, not retrying: ${exception.message}") }
                     break
                 }
-                logger.warn("Failed to fetch rules attempt ${index + 1}/$MAX_RETRIES")
+                logger.safely { warn("Failed to fetch rules attempt ${index + 1}/$MAX_RETRIES") }
             }
         }
 
@@ -88,6 +93,21 @@ public open class ApiClient(
     /** A bad key, a suspended account or a missing file: asking again can't change the answer. */
     private fun isRejection(exception: Exception): Boolean =
         exception is FetchRulesException && exception.statusCode in REJECTION_STATUSES
+
+    /**
+     * Whether an attempt ended because the thread was interrupted. On the JVM a request goes on until it is done. On
+     * Android, reading it can end in an [InterruptedIOException] that has cleared the thread's interrupt flag. The same
+     * class also reports timeouts, which are failures like any other.
+     */
+    private fun isInterrupt(exception: Exception): Boolean = when (exception) {
+        is InterruptedException -> true
+        is InterruptedIOException -> Thread.currentThread().isInterrupted || exception.message.orEmpty().contains("interrupted")
+        is IOException -> Thread.currentThread().isInterrupted
+        else -> false
+    }
+
+    private fun asInterrupt(exception: Exception): InterruptedException =
+        exception as? InterruptedException ?: InterruptedException(exception.message).apply { initCause(exception) }
 
     public open fun reportUsage(key: String, context: Context?, defaultValue: Any? = null): Unit {
         if (!usageReportingEnabled) {
@@ -101,7 +121,7 @@ public open class ApiClient(
             runCatching {
                 headers["X-ZEN-CONTEXT"] = toHeaderJson(context.toMap())
             }.onFailure {
-                logger.debug("Failed to encode usage context")
+                logger.safely { debug("Failed to encode usage context") }
             }
         }
 
@@ -109,14 +129,14 @@ public open class ApiClient(
             runCatching {
                 headers["X-ZEN-DEFAULT-VALUE"] = toHeaderJson(mapOf(key to defaultValue))
             }.onFailure {
-                logger.debug("Failed to encode usage default value")
+                logger.safely { debug("Failed to encode usage default value") }
             }
         }
 
         runCatching {
             usageExecutor.execute { sendUsage("$apiEndpoint/v1/flags/$key/usage", headers) }
         }.onFailure {
-            logger.debug("Failed to report usage: ${it.message}")
+            logger.safely { debug("Failed to report usage: ${it.message}") }
         }
     }
 
@@ -132,10 +152,10 @@ public open class ApiClient(
             val status = connection.responseCode
             discardBody(connection, status)
             if (status !in 200..299) {
-                logger.debug("Failed to report usage: status $status")
+                logger.safely { debug("Failed to report usage: status $status") }
             }
         } catch (exception: Exception) {
-            logger.debug("Failed to report usage: ${exception.message}")
+            logger.safely { debug("Failed to report usage: ${exception.message}") }
         }
     }
 
@@ -150,6 +170,11 @@ public open class ApiClient(
     }
 
     private fun get(url: String, headers: Map<String, String>, description: String): String {
+        // A request doesn't notice an interrupt, so look before each one.
+        if (Thread.interrupted()) {
+            throw InterruptedException()
+        }
+
         val connection = open(url, headers, RULES_TIMEOUT_MS)
 
         val status = connection.responseCode
@@ -177,13 +202,18 @@ public open class ApiClient(
 
     /** Reads and closes whatever body came with the response, so the connection can be reused. */
     private fun discardBody(connection: HttpURLConnection, status: Int) {
-        runCatching {
+        try {
             val stream = if (status < 400) connection.inputStream else connection.errorStream
             stream?.use { body ->
                 val buffer = ByteArray(DRAIN_BUFFER_BYTES)
                 while (body.read(buffer) >= 0) {
                     // Nothing to keep.
                 }
+            }
+        } catch (exception: IOException) {
+            // The status says enough. Only an interrupt must not get lost.
+            if (isInterrupt(exception)) {
+                Thread.currentThread().interrupt()
             }
         }
     }

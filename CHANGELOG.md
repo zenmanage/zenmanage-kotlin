@@ -2,6 +2,31 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- The rules are loaded again after the cache TTL, which is an hour unless you set it. Before, a manager that had loaded its rules kept them until you called `refreshRules()` or restarted the app. The first call after the TTL waits for the new rules, and other calls use the old ones in the meantime.
+- On Android's main thread, `single()` and `all()` no longer use the network, and never wait for a load. If the rules are due, the call starts the load on a background thread and returns the old values, or your defaults if there are no rules yet. A cold launch still reads the rules that an earlier one saved. If they are older than the cache TTL, they are now used while the background thread loads new ones.
+- `refreshRules()` on Android's main thread throws at once, also in an app that lets its main thread use the network.
+- `all()` no longer throws when the rules can't be loaded. It returns the entries of your `DefaultsCollection`, typed as `single()` serves them, or an empty list if you have none. If you relied on that exception to notice an outage, call `refreshRules()`, which still throws it. When there are rules, `all()` never adds defaults to them.
+- The cache keeps the rules for 30 days past the cache TTL. A custom `Cache` now gets that longer time as the `ttlSeconds` of `set()`. **If yours calls Memcached, pass it the current Unix time plus `ttlSeconds`**, because Memcached reads more than 30 days as a date and drops the entry at once.
+- The rules are cached under a new key, `zenmanage_rules_v3`. The first load after upgrading fetches the rules once. An app that goes back to 3.1.1 doesn't read the new key, so it never gets rules that were kept past the TTL, which that release would use without loading them again. If your own code reads, writes or deletes the cached rules by name, use the new key.
+- When the rules can't be loaded, the `EvaluationException` that `single()` throws for a flag without a default says why in its message, and its `cause` is the load error.
+- The `filesystem` cache and `SharedPreferencesCache` no longer delete an entry that has expired when they read it. The next save replaces it.
+- Flags set through `FlagManager.SharedState.flags` are used for one cache TTL. After that the rules are loaded again.
+
+### Fixed
+
+- An outage of the API no longer makes every `single()` and `all()` ask it again, up to three times, and wait for it. After a failed load, evaluations wait 30 seconds before they ask again, or the cache TTL if that is shorter. Until then they use the old rules, or your defaults if there are none. `refreshRules()` doesn't wait.
+- An app that restarts while the API is down now uses the rules it last saved, also when they are older than the cache TTL. Before, it got your defaults. The API is still asked first, and the saved rules are used only when that fails. This needs a cache that survives a restart, such as `filesystem` or `SharedPreferencesCache`.
+- A manager and its copies share one load. Before, each could make its own at the same time, and calls that already had rules had to wait for it. A refresh waits for a load in progress before it makes its own request.
+- A failed load logs one warning, not one for every evaluation. It says why the load failed, and if the old rules or your defaults are served. Each attempt still logs `Failed to fetch rules`.
+- An interrupted thread no longer counts as a failed load. Its interrupt flag stays set, and another thread that was waiting loads the rules.
+- A slow load no longer puts older rules back in the cache after another process has saved newer ones.
+- A cache that throws no longer costs you the rules. The SDK logs a warning and goes on without the cache. A logger that throws no longer breaks an evaluation either.
+- A process that reads the `filesystem` cache while another one writes it no longer gets half a file, and a full disk no longer costs the value that was there.
+
 ## [3.1.1] - 2026-12-27
 
 ### Changed

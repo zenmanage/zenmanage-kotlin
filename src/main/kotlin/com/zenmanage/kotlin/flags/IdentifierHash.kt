@@ -109,5 +109,8 @@ internal sealed interface IdentifierMatching {
 /**
  * The flags of a rules file with how that file lists identifiers. They are replaced together, so a salt
  * is never used with the flags of another file.
+ *
+ * @property askedAt when the API was asked for them, in Unix milliseconds. Null for a cache entry that doesn't say, which
+ *     the SDK didn't write.
  */
-internal data class LoadedRules(val flags: List<Flag>, val identifiers: IdentifierMatching)
+internal data class LoadedRules(val flags: List<Flag>, val identifiers: IdentifierMatching, val askedAt: Long?)
