@@ -143,8 +143,10 @@ class FlagManagerMainThreadTest {
         assertThat(mainThreadReads).hasValue(1)
 
         time.seconds(2)
+        val gate = api.holdRequest(1)
         assertThat(serveOnMain()).isEqualTo("saved")
-        awaitRequests(1)
+        gate.awaitReached()
+        gate.open()
         awaitBackgroundLoad()
         assertThat(serveOnMain()).isEqualTo("v1")
         assertThat(mainThreadReads).hasValue(1)
@@ -189,8 +191,10 @@ class FlagManagerMainThreadTest {
         saveRules("saved", secondsAgo = 1)
         val forever = manager(api, cache, 0, logger, time)
 
+        val gate = api.holdRequest(1)
         assertThat(serveOnMain(forever)).isEqualTo("saved")
-        awaitRequests(1)
+        gate.awaitReached()
+        gate.open()
         awaitBackgroundLoad()
         assertThat(serveOnMain(forever)).isEqualTo("v1")
     }
@@ -463,9 +467,11 @@ class FlagManagerMainThreadTest {
         time.seconds(31)
         saveRules("saved", secondsAgo = 1)
         api.isUp()
+        val gate = api.holdRequest(2)
 
         assertThat(serveOnMain()).isEqualTo("saved")
-        awaitRequests(2)
+        gate.awaitReached()
+        gate.open()
         awaitBackgroundLoad()
         assertThat(serveOnMain()).isEqualTo("v2")
     }
