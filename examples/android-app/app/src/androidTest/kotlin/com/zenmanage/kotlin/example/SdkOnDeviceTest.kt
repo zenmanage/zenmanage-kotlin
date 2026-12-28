@@ -170,6 +170,31 @@ class SdkOnDeviceTest {
         assertEquals(emptyList<String>(), logger.warnings)
     }
 
+    /** What a cold launch does that reads a flag in `onCreate`. */
+    @Test
+    fun aSecondStartReadsTheSavedRulesOnTheMainThread() {
+        fun start() = Zenmanage(config().withCacheTtlSeconds(4).withCache(SharedPreferencesCache(preferences)).build()).flags()
+        assertEquals("control", start().single("plain-flag", "default").asString())
+        server.rules = plainRules("new")
+
+        // Within the TTL, without a request.
+        val second = start()
+        assertEquals("control", onMainThread { second.single("plain-flag", "default").asString() })
+        assertEquals(6, onMainThread { second.all().size })
+        assertEquals(1, server.rulesRequests.get())
+
+        // Past it, while the server has yet to answer.
+        Thread.sleep(4_100)
+        val answer = CountDownLatch(1)
+        server.halfwayThroughTheRules = { answer.await(5, TimeUnit.SECONDS) }
+        val third = start()
+        assertEquals("control", onMainThread { third.single("plain-flag", "default").asString() })
+        answer.countDown()
+        awaitTrue { onMainThread { third.single("plain-flag", "default").asString() } == "new" }
+        assertEquals(2, server.rulesRequests.get())
+        assertEquals(emptyList<String>(), logger.warnings)
+    }
+
     @Test
     fun aRefreshOnTheMainThreadThrowsAndIsNotAFailedLoad() {
         val flags = Zenmanage(config().build()).flags()

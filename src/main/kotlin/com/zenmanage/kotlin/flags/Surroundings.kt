@@ -11,7 +11,7 @@ internal open class Surroundings {
     /** The Unix time in milliseconds. It goes on while the device sleeps, but can be set to another time. */
     open fun wallTime(): Long = System.currentTimeMillis()
 
-    /** Whether the calling thread is Android's main thread, which must not wait for a network. */
+    /** Whether the calling thread is Android's main thread, which must not use the network or wait for it. */
     open fun isMainThread(): Boolean = Thread.currentThread() === androidMainThread
 }
 

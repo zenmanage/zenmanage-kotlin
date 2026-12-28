@@ -60,6 +60,9 @@ internal fun awaitLatch(latch: CountDownLatch) {
     assertThat(latch.await(10, TimeUnit.SECONDS)).describedAs("somebody opened the latch").isTrue()
 }
 
+/** Waits until no load is running. */
+internal fun awaitLoad(state: FlagManager.SharedState) = awaitLatch(state.lastLoad.get().ended)
+
 /** Waits until a thread waits for something. */
 internal fun awaitWaiting(thread: Thread) {
     val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)

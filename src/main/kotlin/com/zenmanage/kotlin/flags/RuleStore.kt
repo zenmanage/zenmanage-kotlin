@@ -10,12 +10,13 @@ import com.zenmanage.kotlin.config.safely
 import com.zenmanage.kotlin.errors.FetchRulesException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Loads the rules for a flag manager and all its copies, when they are due.
  *
  * - One load runs at a time, on the thread of the caller that needs it. Only Android's main thread leaves it to a
- *   thread of its own, and never waits.
+ *   thread of its own, and never waits. All it does itself is read the cache, when there are no rules in memory.
  * - Without rules, evaluations wait for the load in progress. With rules, only the evaluation that starts a reload
  *   waits for it. The others use the old rules.
  * - After a failed load, evaluations use the old rules, or the defaults, and don't ask again until a wait is over.
@@ -44,11 +45,8 @@ internal class RuleStore(
     fun current(): RulesState {
         val now = shared.state
         return when {
-            !isDue(now) -> now
-            surroundings.isMainThread() -> {
-                loadInBackground()
-                shared.state
-            }
+            now.rules != null && !isDue(now) -> now
+            surroundings.isMainThread() -> onMainThread()
             else -> loadIfDue()
         }
     }
@@ -83,27 +81,65 @@ internal class RuleStore(
         }
     }
 
-    /** Starts a load for a caller that must not wait, unless one is running. */
-    private fun loadInBackground() {
-        val last = shared.lastLoad.get()
-        if (last.isRunning || !isDue(shared.state)) {
-            return
-        }
+    /**
+     * What Android's main thread evaluates with: never the result of a request, and never a wait for one.
+     *
+     * Without rules in memory it reads the cache itself, so an app that starts has its saved rules from the first call.
+     * It does so once for each load at most: before a load that it starts, or during or after one of another thread.
+     */
+    private fun onMainThread(): RulesState {
+        while (true) {
+            val last = shared.lastLoad.get()
+            // Read before the state, as in loadIfDue().
+            val isRunning = last.isRunning
+            val now = shared.state
+            if (isRunning || !isDue(now)) {
+                if (now.rules == null && last.mainThreadReadsCache.compareAndSet(true, false)) {
+                    serveSavedRules(last)
+                }
+                return shared.state
+            }
 
-        val load = Load(last.number + 1, isRefresh = false)
-        if (!shared.lastLoad.compareAndSet(last, load)) {
-            return
+            val load = Load(last.number + 1, isRefresh = false)
+            if (shared.lastLoad.compareAndSet(last, load)) {
+                loadInBackground(load)
+                return shared.state
+            }
         }
+    }
 
+    /** Runs a load on a thread of its own, unless the cache turns out to have rules that are still good. */
+    private fun loadInBackground(load: Load) {
         var isStarted = false
         try {
-            Thread({ runInBackground(load) }, "zenmanage-rules").apply { isDaemon = true }.start()
-            isStarted = true
+            load.mainThreadReadsCache.set(false)
+            if (shared.state.rules == null) {
+                serveSavedRules(load)
+            }
+            if (isDue(shared.state)) {
+                Thread({ runInBackground(load) }, "zenmanage-rules").apply { isDaemon = true }.start()
+                isStarted = true
+            }
         } finally {
-            // Without memory for a thread, for one. The next call can try again.
+            // Without a thread, because none is needed or there is no memory for one. The next call can try again.
             if (!isStarted) {
                 load.end()
             }
+        }
+    }
+
+    /**
+     * Puts the rules in the cache in memory, if there are still none, however old they are.
+     *
+     * They are good for the rest of their TTL. A wait goes on as it was, though, and rules that a refresh failed to
+     * replace stay due: the next load must ask the API.
+     */
+    private fun serveSavedRules(load: Load) {
+        val saved = readCache(load) ?: return
+        val rules = toRules(saved.response, saved.askedAt)
+        val timeLeft = timeLeft(saved.askedAt)
+        shared.addRules { now ->
+            if (isDue(now) && !now.askApi && timeLeft > 0) stateFromNow(rules, timeLeft) else now.copy(rules = rules)
         }
     }
 
@@ -196,12 +232,13 @@ internal class RuleStore(
         }
     }
 
-    /** Uses the rules in the cache, if they are newer than those in memory and still good. */
+    /** Uses the rules in the cache, if they are newer than those in memory and still good. False if the API must be asked. */
     private fun useSavedRules(load: Load): Boolean {
-        val saved = readCache(load) ?: return false
-        val timeLeft = timeLeft(saved.askedAt)
-        if (!isNewer(saved.askedAt, shared.state.rules) || timeLeft <= 0) {
-            return false
+        val saved = readCache(load)
+        val timeLeft = if (saved == null) 0 else timeLeft(saved.askedAt)
+        if (saved == null || timeLeft <= 0 || !isNewer(saved.askedAt, shared.state.rules)) {
+            // The main thread can have put the same rules in memory since this load began. Then there is nothing to do.
+            return !isDue(shared.state)
         }
         use(load, toRules(saved.response, saved.askedAt), timeLeft)
         return true
@@ -220,7 +257,7 @@ internal class RuleStore(
             return
         }
 
-        val oldRules = shared.state.rules
+        val oldRules = load.replaces?.rules
         use(load, rules, lifetime)
         load.isFromApi = true
         save(load, response, rules, oldRules)
@@ -263,11 +300,9 @@ internal class RuleStore(
     private fun stateFromNow(rules: LoadedRules?, goodFor: Long, error: Exception? = null, askApi: Boolean = false) =
         RulesState(rules, surroundings.nanoTime(), surroundings.wallTime(), goodFor, error, askApi)
 
-    /** Replaces the state, unless the app has set flags since the load began. Those are newer. */
+    /** Replaces the state, unless it got newer rules since the load began. */
     private fun settle(load: Load, next: RulesState) {
-        if (shared.replace(load.replaces, next)) {
-            load.replaces = next
-        }
+        shared.replace(load.replaces, next)?.let { load.replaces = it }
         load.settled.countDown()
     }
 
@@ -331,9 +366,6 @@ internal class RuleStore(
         val askedAt = if (stored.isNumber) Math.round(stored.doubleValue() * MILLIS_PER_SECOND) else 0
         return if (askedAt in 0..surroundings.wallTime() + LONGEST_CLOCK_DIFFERENCE_MILLIS) askedAt else 0
     }
-
-    private fun isNewer(askedAt: Long?, others: LoadedRules?): Boolean =
-        others == null || (askedAt != null && (others.askedAt == null || askedAt > others.askedAt))
 
     /**
      * What is left of the lifetime of rules from the cache, in nanoseconds.
@@ -425,6 +457,10 @@ internal class RuleStore(
     }
 }
 
+/** Whether rules that the API was asked for at this time are newer than others. */
+private fun isNewer(askedAt: Long?, others: LoadedRules?): Boolean =
+    others == null || (askedAt != null && (others.askedAt == null || askedAt > others.askedAt))
+
 /**
  * What evaluations go by. It is replaced as a whole, so they read it without a lock.
  *
@@ -444,6 +480,22 @@ internal data class RulesState(
     val error: Exception? = null,
     val askApi: Boolean = false
 ) {
+    /** Whether an app set these flags. A load makes a state of its own. */
+    val isSetByApp: Boolean get() = goodFor == ONE_TTL
+
+    /**
+     * What this becomes if it was to replace [other], which appeared during the load, or null if that has to stay.
+     *
+     * Flags that an app set stay. Saved rules that the main thread found go, unless they are newer: another process can
+     * have saved them since. A failed load has none to put in their place, so it keeps them and starts its wait.
+     */
+    fun over(other: RulesState): RulesState? = when {
+        other.isSetByApp -> null
+        other.rules == null || !isNewer(other.rules.askedAt, rules) -> this
+        error != null -> copy(rules = other.rules)
+        else -> null
+    }
+
     companion object {
         /** For flags that an app sets: only the manager that uses them knows its TTL. */
         const val ONE_TTL: Long = -1
@@ -464,7 +516,12 @@ internal class Load(val number: Long, val isRefresh: Boolean) {
     var isFromApi: Boolean = false
     var isCutOff: Boolean = false
     var error: Exception? = null
+
+    @Volatile
     var cacheFailed: Boolean = false
+
+    /** Whether the main thread may still read the cache on account of this load. */
+    val mainThreadReadsCache = AtomicBoolean(true)
 
     val isSettled: Boolean get() = settled.count == 0L
     val isRunning: Boolean get() = ended.count > 0L

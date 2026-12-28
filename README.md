@@ -18,7 +18,7 @@ Add feature flags to your Kotlin and Android applications in minutes. Control fe
 - Kotlin 2.2+
 - Android apps: API level 26+ (Android 8.0), with the `INTERNET` permission
 
-On Android, make the first read off the main thread, such as on `Dispatchers.IO`. That call downloads the rules and waits for them. The main thread never waits: a read there gets your default until the rules are loaded. See [Android's main thread](#androids-main-thread).
+On Android, make the first read off the main thread, such as on `Dispatchers.IO`. That call downloads the rules and waits for them. The main thread never waits: a read there uses the rules that an earlier launch saved, or gets your default until the rules are loaded. See [Android's main thread](#androids-main-thread).
 
 ## Installation
 
@@ -162,7 +162,15 @@ zenmanage.flags().refreshRules()
 
 ### Android's main thread
 
-`single()` and `all()` never use the network or the cache on the main thread, and never wait there. If the rules are due, the call starts the load on a background thread and returns at once with the old rules, or with your defaults if there are none yet. That is also so when the cache has saved rules, so read a flag once on another thread before the first screen needs one:
+`single()` and `all()` never use the network on the main thread, and never wait for a load there. If the rules are due, the call starts the load on a background thread and returns at once with the old rules, or with your defaults if there are none yet.
+
+A cold launch can read flags on the main thread from the first call, if the app has a cache that survives a restart, such as `SharedPreferencesCache`. With no rules in memory, the call reads the cache:
+
+- Rules within the cache TTL are used for the rest of it, and nothing is loaded.
+- Older rules, up to 30 days past the TTL, are used at once, and a background thread loads new ones.
+- Without saved rules you get your defaults, and a background thread loads the rules.
+
+It reads the cache once for each load at most, and never writes it. On the very first launch there is nothing saved yet, so read a flag once on another thread before the first screen needs one:
 
 ```kotlin
 lifecycleScope.launch {

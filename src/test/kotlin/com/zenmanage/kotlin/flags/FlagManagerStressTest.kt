@@ -6,7 +6,10 @@ import com.zenmanage.kotlin.errors.FetchRulesException
 import com.zenmanage.kotlin.rules.RuleEngine
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.time.Duration
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
 import java.util.concurrent.ThreadLocalRandom
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -107,6 +110,80 @@ class FlagManagerStressTest {
         assertThat(hasDoneEnough()).describedAs("enough happened: ${counts()}").isTrue()
     }
 
+    /**
+     * An app starts over and over with the rules that it saved before, and all its threads evaluate at once. None may get
+     * a default, and no load may lose its rules to older ones that the main thread found in the cache.
+     */
+    @Test
+    fun anAppThatStartsNeverServesDefaultsOverSavedRules() {
+        val time = FakeTime()
+        val cache = InMemoryCache(time.now)
+        val api = FakeApi().apply { answer = ::answer }
+        cache.set(KEY, fileAskedAt("0", time.now()), 60)
+        val pool = Executors.newFixedThreadPool(STARTING_THREADS) { Thread(it).apply { isDaemon = true } }
+        val starts = AtomicInteger()
+        val fromSaved = AtomicInteger()
+        val deadline = System.nanoTime() + DURATION
+        while (System.nanoTime() < deadline) {
+            // Within the TTL, past it, or neither, since the clock also moves while they evaluate.
+            time.seconds(random(4).toLong())
+            val surroundings = object : Surroundings() {
+                override fun nanoTime(): Long = time.surroundings.nanoTime()
+
+                override fun wallTime(): Long = time.surroundings.wallTime()
+
+                override fun isMainThread(): Boolean = isMain.get()
+            }
+            val state = FlagManager.SharedState(surroundings)
+            val manager = FlagManager(api, cache, RuleEngine(), 2, NullLogger(), state)
+            val newest = AtomicInteger()
+            val atOnce = CyclicBarrier(STARTING_THREADS)
+            val before = served.get()
+            List(STARTING_THREADS) { index ->
+                pool.submit {
+                    isMain.set(index == 0)
+                    atOnce.await(10, TimeUnit.SECONDS)
+                    LockSupport.parkNanos(random(300_000).toLong())
+                    repeat(5) { round ->
+                        if (index == 1 && round == 2 && random(4) == 0) {
+                            runCatching { manager.refreshRules() }
+                        }
+                        if (index == 2) {
+                            time.pass(Duration.ofMillis(random(700).toLong()))
+                        }
+                        evaluateAtStart(manager, newest, before, fromSaved)
+                    }
+                }
+            }.forEach { it.get(20, TimeUnit.SECONDS) }
+            // A load in the background can go on after the last evaluation, and may not mix with the next start.
+            awaitLoad(state)
+            starts.incrementAndGet()
+        }
+        pool.shutdown()
+
+        assertThat(problems.distinct()).isEmpty()
+        assertThat(listOf(starts, fromSaved, inBackground).map { it.get() })
+            .describedAs("starts, main thread reads that got saved rules, background loads").allMatch { it >= 10 }
+    }
+
+    private fun evaluateAtStart(manager: FlagManager, newest: AtomicInteger, before: Int, fromSaved: AtomicInteger) {
+        val floor = newest.get()
+        runCatching { manager.single("flag", "-1").asString().toInt() }
+            .onSuccess { version ->
+                if (version < 0) {
+                    problems += "a default in place of saved rules, on the main thread: ${isMain.get()}"
+                } else if (version < floor) {
+                    problems += "rules went back"
+                }
+                if (isMain.get() && version in 0..before) {
+                    fromSaved.incrementAndGet()
+                }
+                newest.accumulateAndGet(version, ::maxOf)
+                served.accumulateAndGet(version, ::maxOf)
+            }
+            .onFailure { if (it !is StackOverflowError) problems += it.toString() }
+    }
+
     private fun counts() = listOf(refreshed, failed, interrupted, inBackground).map { it.get() }
 
     private fun hasDoneEnough() = counts().all { it >= 10 }
@@ -154,6 +231,7 @@ class FlagManagerStressTest {
 
     private companion object {
         const val THREADS = 24
+        const val STARTING_THREADS = 6
         val DURATION: Long = TimeUnit.SECONDS.toNanos(3)
     }
 }

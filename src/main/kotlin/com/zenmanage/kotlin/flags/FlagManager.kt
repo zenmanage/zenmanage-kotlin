@@ -80,7 +80,8 @@ public class FlagManager private constructor(
      * Rules that can't be loaded never make this throw. It goes on with the old rules, or without any.
      *
      * The call that finds no rules, or rules older than the cache TTL, loads them and waits for that. Android's main
-     * thread never does: there, the load runs on another thread, and this returns the old value or the default.
+     * thread never does: there, the load runs on another thread, and this returns the old value or the default. Without
+     * rules in memory, it reads the cache there and uses saved rules, however old they are.
      *
      * @throws EvaluationException when the flag is missing and has no default. If the last load of the rules failed, the
      *     message says why, and the cause is the error of that load.
@@ -247,17 +248,20 @@ public class FlagManager private constructor(
                 }
             }
 
-        /** Replaces the state, unless it is no longer [expected] and has flags: only an app can have set those. */
-        internal fun replace(expected: RulesState?, next: RulesState): Boolean {
+        /** Replaces the state for a load that found [expected]. What it replaces it with, or null if the state stays. */
+        internal fun replace(expected: RulesState?, next: RulesState): RulesState? {
             while (true) {
                 val now = state
-                if (now !== expected && now.rules != null) {
-                    return false
-                }
-                if (currentState.compareAndSet(now, next)) {
-                    return true
+                val replacement = (if (now === expected) next else next.over(now)) ?: return null
+                if (currentState.compareAndSet(now, replacement)) {
+                    return replacement
                 }
             }
+        }
+
+        /** Replaces the state if it has no rules. A load, or the app, can have put newer ones there. */
+        internal fun addRules(withRules: (RulesState) -> RulesState) {
+            currentState.updateAndGet { if (it.rules == null) withRules(it) else it }
         }
 
         private fun stateFromNow(rules: LoadedRules?, goodFor: Long) =
