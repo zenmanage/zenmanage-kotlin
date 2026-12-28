@@ -113,12 +113,10 @@ class FlagManagerStressTest {
 
     private fun work(manager: FlagManager, api: FakeApi) {
         while (!stop.get()) {
-            try {
+            runCatching {
                 if (!isMain.get() && random(500) == 0) refresh(manager, api) else evaluate(manager)
-            } catch (_: StackOverflowError) {
-                failed.incrementAndGet()
-            } catch (unexpected: Throwable) {
-                problems += unexpected.toString()
+            }.onFailure { error ->
+                if (error is StackOverflowError) failed.incrementAndGet() else problems += error.toString()
             }
             if (random(4) == 0) {
                 Thread.interrupted()

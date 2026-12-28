@@ -280,6 +280,21 @@ class ApiClientTransportTest {
     }
 
     @Test
+    fun anInterruptDuringAFailedResponseIsNotRetried() {
+        val caller = Thread.currentThread()
+        serve("/v1/flag-json") {
+            caller.interrupt()
+            respond(it, 500, "x".repeat(100_000))
+        }
+
+        val error = assertThrows<FetchRulesException> { client().getRules() }
+
+        assertThat(Thread.interrupted()).isTrue()
+        assertThat(error.cause).isInstanceOf(InterruptedException::class.java)
+        assertThat(seen).hasSize(1)
+    }
+
+    @Test
     fun anInterruptDuringTheLastRequestDoesNotCostTheRules() {
         val caller = Thread.currentThread()
         serve("/v1/flag-json") { respond(it, 200, """{"data":{"cdn":"$endpoint","path":"/rules.json"}}""") }

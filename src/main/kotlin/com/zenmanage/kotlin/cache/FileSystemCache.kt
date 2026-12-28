@@ -46,13 +46,17 @@ public class FileSystemCache internal constructor(private val cacheDirectory: Pa
     override fun set(key: String, value: String, ttlSeconds: Long): Unit {
         val filePath = cacheFilePath(key)
         val content = "${expiresAt(now(), ttlSeconds)}\n$value".toByteArray(StandardCharsets.UTF_8)
+        bestEffort { replace(filePath, content, key) }
+    }
+
+    private fun replace(filePath: Path, content: ByteArray, key: String) {
         val newPath = cacheDirectory.resolve("${encoded(key)}.${UUID.randomUUID()}$UNFINISHED_EXTENSION")
 
         try {
             copyAccess(filePath, newPath)
             Files.write(newPath, content)
             Files.move(newPath, filePath, StandardCopyOption.ATOMIC_MOVE)
-        } catch (exception: Exception) {
+        } catch (exception: IOException) {
             bestEffort { Files.deleteIfExists(newPath) }
             // Windows may not replace a file that another process has open, and a directory can be read-only while the
             // file is not. Any other failure, such as a full disk, doesn't cost the old value. Nor does an interrupted

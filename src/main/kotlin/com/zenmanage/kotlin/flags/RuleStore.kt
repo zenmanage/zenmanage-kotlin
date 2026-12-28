@@ -107,6 +107,7 @@ internal class RuleStore(
         }
     }
 
+    @Suppress("TooGenericExceptionCaught") // Whatever the error is, only this thread sees it.
     private fun runInBackground(load: Load) {
         try {
             run(load)
@@ -206,6 +207,7 @@ internal class RuleStore(
         return true
     }
 
+    @Suppress("TooGenericExceptionCaught") // Whatever goes wrong, evaluations go on with the old rules or the defaults.
     private fun askApi(load: Load) {
         val askedAt = surroundings.wallTime()
         val response: RulesResponse
@@ -269,6 +271,7 @@ internal class RuleStore(
         load.settled.countDown()
     }
 
+    @Suppress("TooGenericExceptionCaught") // An app's own cache can throw anything.
     private fun save(load: Load, response: RulesResponse, rules: LoadedRules, oldRules: LoadedRules?) {
         // Another process can have asked later and saved its rules already. Those stay, and are used here too.
         // The rules this load replaces are not such rules, even if the clock was set back since.
@@ -290,6 +293,7 @@ internal class RuleStore(
     }
 
     /** The rules in the cache, or null when it has none that can be read. */
+    @Suppress("TooGenericExceptionCaught") // As in [save].
     private fun readCache(load: Load): SavedRules? {
         if (load.cacheFailed) {
             return null

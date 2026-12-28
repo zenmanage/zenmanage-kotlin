@@ -71,16 +71,11 @@ internal fun awaitWaiting(thread: Thread) {
 
 /** Runs something on a thread of its own, and keeps what it returned or threw. */
 internal class Call<T>(private val body: () -> T) {
-    private var value: T? = null
-    private var error: Throwable? = null
+    private var outcome: Result<T>? = null
     private var interrupted = false
 
     val thread: Thread = Thread {
-        try {
-            value = body()
-        } catch (throwable: Throwable) {
-            error = throwable
-        }
+        outcome = runCatching(body)
         interrupted = Thread.currentThread().isInterrupted
     }.apply {
         isDaemon = true
@@ -94,14 +89,12 @@ internal class Call<T>(private val body: () -> T) {
 
     fun result(): T {
         join()
-        error?.let { throw AssertionError("the call threw", it) }
-        @Suppress("UNCHECKED_CAST")
-        return value as T
+        return outcome!!.getOrElse { throw AssertionError("the call threw", it) }
     }
 
     fun thrown(): Throwable? {
         join()
-        return error
+        return outcome!!.exceptionOrNull()
     }
 
     fun isInterrupted(): Boolean {
