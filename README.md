@@ -28,7 +28,7 @@ The SDK is published to [Maven Central](https://central.sonatype.com/artifact/co
 
 ```kotlin
 dependencies {
-    implementation("com.zenmanage:zenmanage-kotlin:3.1.1")
+    implementation("com.zenmanage:zenmanage-kotlin:3.2.0")
 }
 ```
 
@@ -36,7 +36,7 @@ dependencies {
 
 ```groovy
 dependencies {
-    implementation 'com.zenmanage:zenmanage-kotlin:3.1.1'
+    implementation 'com.zenmanage:zenmanage-kotlin:3.2.0'
 }
 ```
 

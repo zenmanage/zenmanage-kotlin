@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-28
+
 ### Changed
 
 - The rules are loaded again after the cache TTL, which is an hour unless you set it. Before, a manager that had loaded its rules kept them until you called `refreshRules()` or restarted the app. The first call after the TTL waits for the new rules, and other calls use the old ones in the meantime.
