@@ -7,7 +7,7 @@ This sample app shows how to integrate Zenmanage Kotlin SDK in an Android projec
 - SDK initialization with ConfigBuilder
 - SharedPreferencesCache wiring
 - Context-based flag evaluation
-- Safe background execution for network-bound calls
+- Reading flags on `Dispatchers.IO`, because the SDK never loads the rules on the main thread
 
 ## Prerequisites
 

@@ -8,14 +8,21 @@ import com.zenmanage.kotlin.config.ConfigBuilder
 import com.zenmanage.kotlin.config.Logger
 import com.zenmanage.kotlin.context.Attribute
 import com.zenmanage.kotlin.context.Context
+import com.zenmanage.kotlin.errors.FetchRulesException
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 
 /**
  * Runs the SDK on a device or emulator against [FakeZenmanageServer]. Compiling and dexing the
@@ -27,6 +34,7 @@ class SdkOnDeviceTest {
     private val app = InstrumentationRegistry.getInstrumentation().targetContext
     private val preferences = app.getSharedPreferences("zenmanage-test", android.content.Context.MODE_PRIVATE)
     private val cacheDirectory = File(app.cacheDir, "zenmanage-test")
+    private val logger = LogcatLogger()
     private lateinit var server: FakeZenmanageServer
 
     private val context = Context.single("user", "user-1", "Alice")
@@ -53,7 +61,7 @@ class SdkOnDeviceTest {
         assertEquals(42.0, flags.single("number-flag", 0).asNumber(), 0.0)
         assertEquals(mapOf("theme" to "dark"), flags.single("json-flag", emptyMap<String, Any>()).asJson())
         assertEquals("rolled-out", flags.single("rollout-flag", "default").asString())
-        assertEquals(5, flags.all().size)
+        assertEquals(6, flags.all().size)
     }
 
     @Test
@@ -122,16 +130,106 @@ class SdkOnDeviceTest {
         val cached = Zenmanage(config.build()).flags()
         assertEquals("matched", cached.withContext(context).single("hashed-flag", "default").asString())
         assertEquals("fallthrough", cached.withContext(Context.single("user", "user-2")).single("hashed-flag", "default").asString())
-        assertTrue(preferences.getString("zenmanage:zenmanage_rules_v2:value", null)!!.contains("identifier_hash"))
+        assertTrue(preferences.getString("zenmanage:zenmanage_rules_v3:value", null)!!.contains("identifier_hash"))
+    }
+
+    @Test
+    fun aReadOnTheMainThreadAfterTheTtlLeavesTheLoadToAnotherThread() {
+        val flags = Zenmanage(config().withCacheTtlSeconds(1).withCache(SharedPreferencesCache(preferences)).build()).flags()
+        assertEquals("control", flags.single("plain-flag", "default").asString())
+
+        server.rules = plainRules("new")
+        val answer = CountDownLatch(1)
+        server.halfwayThroughTheRules = { answer.await(5, TimeUnit.SECONDS) }
+        Thread.sleep(1_100)
+
+        // The main thread doesn't wait for the server, which has yet to answer.
+        assertEquals("control", onMainThread { flags.single("plain-flag", "default").asString() })
+        assertEquals("control", onMainThread { flags.all().single { it.key == "plain-flag" }.asString() })
+        answer.countDown()
+        awaitTrue { flags.single("plain-flag", "default").asString() == "new" }
+        assertEquals("new", onMainThread { flags.single("plain-flag", "default").asString() })
+
+        // Nor does it keep another thread from loading the rules after the next TTL.
+        server.rules = plainRules("newest")
+        Thread.sleep(1_100)
+        assertEquals("newest", flags.single("plain-flag", "default").asString())
+        assertEquals(emptyList<String>(), logger.warnings)
+    }
+
+    @Test
+    fun aFirstReadOnTheMainThreadServesTheDefaultAndStartsTheLoad() {
+        val flags = Zenmanage(config().build()).flags()
+
+        assertEquals("default", onMainThread { flags.single("plain-flag", "default").asString() })
+
+        // This waits for that load, or finds its rules.
+        assertEquals("control", flags.single("plain-flag", "default").asString())
+        assertEquals("control", onMainThread { flags.single("plain-flag", "default").asString() })
+        assertEquals(1, server.rulesRequests.get())
+        assertEquals(emptyList<String>(), logger.warnings)
+    }
+
+    @Test
+    fun aRefreshOnTheMainThreadThrowsAndIsNotAFailedLoad() {
+        val flags = Zenmanage(config().build()).flags()
+
+        assertThrows(FetchRulesException::class.java) { onMainThread { flags.refreshRules() } }
+
+        assertEquals("control", flags.single("plain-flag", "default").asString())
+        assertEquals(emptyList<String>(), logger.warnings)
+    }
+
+    /** What cancelling a coroutine in `runInterruptible` does. */
+    @Test
+    fun anInterruptDuringARequestIsNotAFailedLoad() {
+        val flags = Zenmanage(config().build()).flags()
+        val halfway = CountDownLatch(1)
+        val answer = CountDownLatch(1)
+        server.halfwayThroughTheRules = {
+            halfway.countDown()
+            answer.await(5, TimeUnit.SECONDS)
+        }
+        val isInterrupted = AtomicBoolean()
+        val reader = thread {
+            flags.single("plain-flag", "default")
+            isInterrupted.set(Thread.currentThread().isInterrupted)
+        }
+        assertTrue(halfway.await(5, TimeUnit.SECONDS))
+        reader.interrupt()
+        answer.countDown()
+        reader.join(10_000)
+
+        assertTrue(isInterrupted.get())
+        server.halfwayThroughTheRules = {}
+        assertEquals("control", flags.single("plain-flag", "default").asString())
+        assertEquals(emptyList<String>(), logger.warnings)
+    }
+
+    /** Runs something on the main thread, and throws here what it threw there. */
+    private fun <T> onMainThread(body: () -> T): T {
+        var result: Result<T>? = null
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { result = runCatching(body) }
+        return result!!.getOrThrow()
+    }
+
+    private fun awaitTrue(condition: () -> Boolean) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (!condition()) {
+            assertTrue("It never happened", System.nanoTime() < deadline)
+            Thread.sleep(20)
+        }
     }
 
     private fun config(): ConfigBuilder = ConfigBuilder.create()
         .withEnvironmentToken("mob_test")
         .withApiEndpoint(server.endpoint)
         .withUsageReporting(false)
-        .withLogger(LogcatLogger)
+        .withLogger(logger)
 
-    private object LogcatLogger : Logger {
+    private class LogcatLogger : Logger {
+        val warnings = CopyOnWriteArrayList<String>()
+
         override fun debug(message: String) {
             android.util.Log.d(TAG, message)
         }
@@ -141,6 +239,7 @@ class SdkOnDeviceTest {
         }
 
         override fun warn(message: String) {
+            warnings += message
             android.util.Log.w(TAG, message)
         }
 
@@ -148,10 +247,15 @@ class SdkOnDeviceTest {
             android.util.Log.e(TAG, message, throwable)
         }
 
-        private const val TAG = "ZenmanageSdkTest"
+        private companion object {
+            const val TAG = "ZenmanageSdkTest"
+        }
     }
 
     private companion object {
+        /** The rules, with a flag that has this value for everyone. */
+        private fun plainRules(value: String) = RULES.replace("\"control\"", "\"$value\"")
+
         /** Identifiers listed as the SHA-256 of `0123456789abcdef0123456789abcdef:<identifier>`. */
         private val HASHED_RULES = """
             {
@@ -209,6 +313,11 @@ class SdkOnDeviceTest {
                 {
                   "version": "1", "type": "json", "key": "json-flag", "name": "json-flag",
                   "target": { "value": { "value": { "json": { "theme": "dark" } } } },
+                  "rules": []
+                },
+                {
+                  "version": "1", "type": "string", "key": "plain-flag", "name": "plain-flag",
+                  "target": { "value": { "value": { "string": "control" } } },
                   "rules": []
                 },
                 {

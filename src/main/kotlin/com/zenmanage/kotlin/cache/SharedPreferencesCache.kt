@@ -3,26 +3,27 @@ package com.zenmanage.kotlin.cache
 import android.content.SharedPreferences
 import kotlin.math.max
 
-public class SharedPreferencesCache(
+public class SharedPreferencesCache internal constructor(
     private val sharedPreferences: SharedPreferences,
-    private val namespace: String = "zenmanage"
+    private val namespace: String,
+    private val now: () -> Long
 ) : Cache {
+    public constructor(sharedPreferences: SharedPreferences, namespace: String = "zenmanage") :
+        this(sharedPreferences, namespace, System::currentTimeMillis)
+
+    /**
+     * An entry that has expired stays until the next [set] replaces it. Removing it here would write the whole
+     * preferences file, as this process last read it, over what another process or thread may have just saved.
+     */
     override fun get(key: String): String? {
-        val prefKey = valueKey(key)
         val expiry = sharedPreferences.getLong(expiryKey(key), 0L)
-        if (expiry <= 0L || expiry < nowEpochMillis()) {
-            delete(key)
-            return null
-        }
-        return sharedPreferences.getString(prefKey, null)
+        return if (expiry <= 0L || expiry < now()) null else sharedPreferences.getString(valueKey(key), null)
     }
 
     override fun set(key: String, value: String, ttlSeconds: Long): Unit {
-        val safeTtl = max(ttlSeconds, 1L)
-        val expiry = nowEpochMillis() + (safeTtl * 1000L)
         sharedPreferences.edit()
             .putString(valueKey(key), value)
-            .putLong(expiryKey(key), expiry)
+            .putLong(expiryKey(key), expiresAt(now(), max(ttlSeconds, 1L)))
             .apply()
     }
 
@@ -45,6 +46,4 @@ public class SharedPreferencesCache(
     private fun valueKey(key: String): String = "$namespace:$key:value"
 
     private fun expiryKey(key: String): String = "$namespace:$key:expires"
-
-    private fun nowEpochMillis(): Long = System.currentTimeMillis()
 }

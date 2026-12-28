@@ -456,6 +456,6 @@ class HashedIdentifierTest {
 
     private companion object {
         const val SALT = "0123456789abcdef0123456789abcdef"
-        const val KEY = "zenmanage_rules_v2"
+        const val KEY = "zenmanage_rules_v3"
     }
 }

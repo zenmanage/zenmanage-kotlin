@@ -32,6 +32,7 @@ class ApiClientTransportTest {
     private val seen = CopyOnWriteArrayList<Seen>()
     private val usage = LinkedBlockingQueue<Seen>()
     private val debugMessages = LinkedBlockingQueue<String>()
+    private val warnings = CopyOnWriteArrayList<String>()
     private val serverThreads = Executors.newCachedThreadPool()
 
     private val logger = object : Logger {
@@ -41,7 +42,9 @@ class ApiClientTransportTest {
 
         override fun info(message: String) = Unit
 
-        override fun warn(message: String) = Unit
+        override fun warn(message: String) {
+            warnings += message
+        }
 
         override fun error(message: String, throwable: Throwable) = Unit
     }
@@ -205,6 +208,8 @@ class ApiClientTransportTest {
         assertThat((error.cause as FetchRulesException).statusCode).isEqualTo(status)
         assertThat(error.message).isEqualTo("Failed to fetch rules: API metadata request failed with status $status")
         assertThat(seen).hasSize(1)
+        assertThat(warnings)
+            .containsExactly("Failed to fetch rules, not retrying: API metadata request failed with status $status")
     }
 
     private fun assertRejectedByTheCdnAtOnce(status: Int) {
@@ -225,6 +230,66 @@ class ApiClientTransportTest {
         assertThat(error.statusCode).isEqualTo(status)
         assertThat((error.cause as FetchRulesException).statusCode).isEqualTo(status)
         assertThat(seen).hasSize(3)
+    }
+
+    @Test
+    fun aLoggerThatThrowsDoesNotEndTheAttempts() {
+        serve("/v1/flag-json") { respond(it, 500) }
+        serve("/v1/flags/") { respond(it, 200) }
+        val broken = object : Logger {
+            override fun debug(message: String) = throw IllegalStateException("no disk")
+            override fun info(message: String) = throw IllegalStateException("no disk")
+            override fun warn(message: String) = throw IllegalStateException("no disk")
+            override fun error(message: String, throwable: Throwable) = throw IllegalStateException("no disk")
+        }
+
+        val error = assertThrows<FetchRulesException> { client(broken).getRules() }
+
+        assertThat(error.statusCode).isEqualTo(500)
+        assertThat(seen).hasSize(3)
+    }
+
+    @Test
+    fun anInterruptedThreadMakesNoRequest() {
+        serve("/v1/flag-json") { respond(it, 500) }
+
+        Thread.currentThread().interrupt()
+        val error = assertThrows<FetchRulesException> { client().getRules() }
+
+        assertThat(Thread.interrupted()).isTrue()
+        assertThat(error.cause).isInstanceOf(InterruptedException::class.java)
+        assertThat(seen).isEmpty()
+        assertThat(warnings).isEmpty()
+    }
+
+    /** HttpURLConnection goes on with the request, so the interrupt counts once that is done. */
+    @Test
+    fun anInterruptDuringARequestEndsTheLoadAfterIt() {
+        val caller = Thread.currentThread()
+        serve("/v1/flag-json") {
+            caller.interrupt()
+            respond(it, 200, """{"data":{"cdn":"$endpoint","path":"/rules.json"}}""")
+        }
+        serve("/rules.json") { respond(it, 200, """{"version":"1","flags":[]}""") }
+
+        val error = assertThrows<FetchRulesException> { client().getRules() }
+
+        assertThat(Thread.interrupted()).isTrue()
+        assertThat(error.cause).isInstanceOf(InterruptedException::class.java)
+        assertThat(seen.map { it.path }).containsExactly("/v1/flag-json")
+    }
+
+    @Test
+    fun anInterruptDuringTheLastRequestDoesNotCostTheRules() {
+        val caller = Thread.currentThread()
+        serve("/v1/flag-json") { respond(it, 200, """{"data":{"cdn":"$endpoint","path":"/rules.json"}}""") }
+        serve("/rules.json") {
+            caller.interrupt()
+            respond(it, 200, """{"version":"1","flags":[]}""")
+        }
+
+        assertThat(client().getRules().version).isEqualTo("1")
+        assertThat(Thread.interrupted()).isTrue()
     }
 
     @Test
@@ -252,7 +317,7 @@ class ApiClientTransportTest {
         assertThat(seen.single { it.path == "/rules.json" }.header("X-ZEN-API-KEY")).isNull()
     }
 
-    private fun client() = ApiClient("srv_test", endpoint, logger, true, "1.2.3", "zenmanage-kotlin")
+    private fun client(logger: Logger = this.logger) = ApiClient("srv_test", endpoint, logger, true, "1.2.3", "zenmanage-kotlin")
 
     private fun serve(path: String, handler: (HttpExchange) -> Unit) {
         server.createContext(path) { exchange ->
