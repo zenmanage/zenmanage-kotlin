@@ -146,6 +146,15 @@ A `json` flag whose decoded value isn't itself an object or array (a bare JSON s
 
 **Default values** passed to `single(key, default)` or `DefaultsCollection` are typed from the Kotlin value itself: a `Map` or `List` default becomes a `json`-typed flag (not a stringified fallback), so `asJson()` on a missing flag with a `Map`/`List` default returns that value unchanged.
 
+## Usage reporting
+
+Usage reports show you which flags your code still uses. They are sent in the background, and never delay or fail an evaluation.
+
+- `single()` reports the flag each time you call it.
+- `all()` reports nothing itself. Each flag it returns reports once, the first time you read its value with `isEnabled()`, `getValue()` or one of the `as` functions. Reading a key or a type, or writing the flags as JSON with Jackson, reports nothing. A flag you make with `copy()` never reports.
+
+Turn reporting off with `withUsageReporting(false)`.
+
 ## Loading the rules
 
 The first evaluation loads the rules, and the first one after the cache TTL loads them again. The TTL is an hour unless you set it with `withCacheTtlSeconds()`. It goes on while a device sleeps. Rules that come from the cache are used for the rest of their TTL.

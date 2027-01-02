@@ -1,5 +1,15 @@
 package com.zenmanage.kotlin.flags
 
+import com.fasterxml.jackson.annotation.JsonIgnore
+import com.fasterxml.jackson.annotation.JsonProperty
+
+/**
+ * An evaluated flag.
+ *
+ * A flag from [FlagManager.all] reports its usage the first time its value is read, with [isEnabled], [getValue] or one
+ * of the `as` functions. Nothing else reports: not its properties, and not Jackson writing the flag as JSON. What
+ * [copy] returns is a flag of your own, which never reports.
+ */
 public data class Flag(
     val version: String,
     val type: FlagType,
@@ -9,11 +19,29 @@ public data class Flag(
     val rules: List<Rule>,
     val rollout: RolloutData?
 ) {
+    // Not a constructor parameter, so it's no part of equals(), toString() or the public API. Transient, for
+    // serializers that write fields.
+    @Transient
+    private var usageReport: UsageReport? = null
+
+    /** This flag, with a report to send when its value is first read. */
+    internal fun reportingWhenRead(send: () -> Unit): Flag = copy().also { it.usageReport = UsageReport(send) }
+
+    private fun markRead() {
+        usageReport?.sendOnce()
+    }
+
+    // What Jackson writes as "enabled" and "value", so that writing a flag as JSON is not a read.
+    @JsonProperty("enabled")
+    private fun enabled(): Boolean = type == FlagType.BOOLEAN && value() as? Boolean ?: false
+
+    @JsonProperty("value")
+    private fun value(): Any = target?.value?.value?.toKotlinValue() ?: ""
+
+    @JsonIgnore
     public fun isEnabled(): Boolean {
-        if (type != FlagType.BOOLEAN) {
-            return false
-        }
-        return getValue() as? Boolean ?: false
+        markRead()
+        return enabled()
     }
 
     /**
@@ -26,10 +54,11 @@ public data class Flag(
      * on" — it returns `false` outright for any non-boolean flag instead.
      */
     public fun asBool(): Boolean {
+        markRead()
         if (type != FlagType.BOOLEAN) {
             return true
         }
-        return getValue() as? Boolean ?: false
+        return value() as? Boolean ?: false
     }
 
     /**
@@ -38,10 +67,11 @@ public data class Flag(
      * gives `""`, not `"true"`, and a `number` flag set to `42` gives `""`, not `"42.0"`.
      */
     public fun asString(): String {
+        markRead()
         if (type != FlagType.STRING) {
             return ""
         }
-        return getValue() as? String ?: ""
+        return value() as? String ?: ""
     }
 
     /**
@@ -50,10 +80,11 @@ public data class Flag(
      * gives `0.0`, not `1.0`, and a `string` flag set to `"42"` gives `0.0`, not `42.0`.
      */
     public fun asNumber(): Double {
+        markRead()
         if (type != FlagType.NUMBER) {
             return 0.0
         }
-        return (getValue() as? Number)?.toDouble() ?: 0.0
+        return (value() as? Number)?.toDouble() ?: 0.0
     }
 
     /**
@@ -67,6 +98,7 @@ public data class Flag(
      * for their own types, rather than attempting a lossy conversion.
      */
     public fun asJson(): Any {
+        markRead()
         return when (val value = target?.value?.value?.jsonValue) {
             is Map<*, *> -> value
             is List<*> -> value
@@ -74,8 +106,10 @@ public data class Flag(
         }
     }
 
+    @JsonIgnore
     public fun getValue(): Any {
-        return target?.value?.value?.toKotlinValue() ?: ""
+        markRead()
+        return value()
     }
 
     public companion object {

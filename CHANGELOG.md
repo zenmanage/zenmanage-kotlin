@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- A flag from `all()` reports usage the first time its value is read, with the context and default from when `all()` was called. Before, flags read through `all()` were never reported. Calling `all()` still reports nothing, and neither does writing its flags as JSON with Jackson. Code that reads the value of every flag marks every flag as used.
+
 ## [3.2.0] - 2026-12-28
 
 ### Changed

@@ -53,16 +53,40 @@ public class FlagManager private constructor(
      * If the rules can't be loaded and there are no old ones, this returns the entries of the defaults collection, or an
      * empty list without one. With rules, it never adds defaults for flags they don't have.
      *
+     * This reports no usage. Each flag reports it once, when its value is first read, with the context and the default
+     * of this call.
+     *
      * On Android's main thread it returns at once with what there is, as [single] does.
      */
     public fun all(): List<Flag> {
         val rules = ruleStore.current().rules
-            ?: return defaults.keys().map { createFlagFromDefault(it, defaults.get(it)) }
+        val flags = if (rules == null) {
+            defaults.keys().map { createFlagFromDefault(it, defaults.get(it)) }
+        } else {
+            evaluateAll(rules)
+        }
 
-        return rules.flags
+        // A copy, because the app can change its context before it reads a flag.
+        val reportedContext = usageContext()?.let { Context.fromMap(it.toMap()) }
+        return flags.map { reportingWhenRead(it, reportedContext) }
+    }
+
+    private fun evaluateAll(rules: LoadedRules): List<Flag> =
+        rules.flags
             .filter { it.type != FlagType.UNKNOWN }
             .map { evaluateFlag(it, rules.identifiers) }
             .filter(::hasUsableValue)
+
+    private fun reportingWhenRead(flag: Flag, reportedContext: Context?): Flag {
+        val defaultValue = copyOf(resolveEffectiveDefault(flag.key, null))
+        return flag.reportingWhenRead { apiClient.reportUsage(flag.key, reportedContext, defaultValue) }
+    }
+
+    /** What a report sends, also if the app changes the map or list it uses as a default. */
+    private fun copyOf(defaultValue: Any?): Any? = when (defaultValue) {
+        is Map<*, *> -> defaultValue.mapValues { copyOf(it.value) }
+        is List<*> -> defaultValue.map(::copyOf)
+        else -> defaultValue
     }
 
     /**
