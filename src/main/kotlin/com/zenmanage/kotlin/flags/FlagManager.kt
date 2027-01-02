@@ -1,6 +1,7 @@
 package com.zenmanage.kotlin.flags
 
 import com.fasterxml.jackson.databind.DeserializationFeature
+import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.zenmanage.kotlin.api.ApiClient
@@ -11,6 +12,8 @@ import com.zenmanage.kotlin.errors.EvaluationException
 import com.zenmanage.kotlin.rollout.RolloutBucketer
 import com.zenmanage.kotlin.rules.RuleEngine
 import java.util.concurrent.atomic.AtomicReference
+
+private val DEFAULTS_MAPPER: ObjectMapper = jacksonObjectMapper()
 
 /**
  * Loads, caches, and evaluates flags against a context and defaults.
@@ -79,14 +82,20 @@ public class FlagManager private constructor(
 
     private fun reportingWhenRead(flag: Flag, reportedContext: Context?): Flag {
         val defaultValue = copyOf(resolveEffectiveDefault(flag.key, null))
-        return flag.reportingWhenRead { apiClient.reportUsage(flag.key, reportedContext, defaultValue) }
+        return flag.reportingWhenRead {
+            // A read must not fail because of its report. An app's own ApiClient can throw.
+            runCatching { apiClient.reportUsage(flag.key, reportedContext, defaultValue) }
+        }
     }
 
-    /** What a report sends, also if the app changes the map or list it uses as a default. */
+    /**
+     * What a report sends, also if the app changes the object it uses as a default. One that can't be written as JSON
+     * stays as it is, and the report leaves it out, as the one from [single] does.
+     */
     private fun copyOf(defaultValue: Any?): Any? = when (defaultValue) {
-        is Map<*, *> -> defaultValue.mapValues { copyOf(it.value) }
-        is List<*> -> defaultValue.map(::copyOf)
-        else -> defaultValue
+        null, is String, is Number, is Boolean -> defaultValue
+        is JsonNode -> defaultValue.deepCopy<JsonNode>()
+        else -> runCatching<Any> { DEFAULTS_MAPPER.valueToTree<JsonNode>(defaultValue) }.getOrDefault(defaultValue)
     }
 
     /**

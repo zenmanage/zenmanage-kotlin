@@ -92,6 +92,35 @@ class FlagManagerLazyUsageTest {
         assertEquals(listOf(Report("limit", null, "5")), api.reports)
     }
 
+    @Test
+    fun `a default in an array or a set is reported as it was`() {
+        val sizes = intArrayOf(1, 2)
+        val tags = mutableSetOf("a")
+        val flag = text(manager.withDefaults(DefaultsCollection().set("text", mapOf("sizes" to sizes, "tags" to tags))))
+
+        sizes[0] = 9
+        tags += "b"
+        flag.asString()
+
+        assertEquals("""{"sizes":[1,2],"tags":["a"]}""", api.reports.single().defaultValue)
+    }
+
+    @Test
+    fun `a circular default does not fail all`() {
+        val circular = mutableMapOf<String, Any>()
+        circular["self"] = circular
+
+        assertEquals(1, manager.withDefaults(DefaultsCollection().set("text", circular)).all().size)
+    }
+
+    @Test
+    fun `an ApiClient that throws does not fail the read`() {
+        api.fails = true
+
+        assertEquals("hello", text(manager).asString())
+        assertEquals(1, api.reports.size)
+    }
+
     private fun text(manager: FlagManager): Flag = manager.all().first { it.key == "text" }
 
     /** What a report sends, encoded when it is made, as the ApiClient does. */
@@ -100,6 +129,7 @@ class FlagManagerLazyUsageTest {
     private class ReportingApi : ApiClient("srv_test", "https://example.invalid", NullLogger(), false, "0", "test") {
         val reports = CopyOnWriteArrayList<Report>()
         var isDown = false
+        var fails = false
 
         override fun getRules(): RulesResponse {
             if (isDown) throw FetchRulesException("down", 503)
@@ -112,6 +142,7 @@ class FlagManagerLazyUsageTest {
 
         override fun reportUsage(key: String, context: Context?, defaultValue: Any?) {
             reports += Report(key, context?.let { encode(it.toMap()) }, defaultValue?.let(::encode))
+            if (fails) throw IllegalStateException("broken client")
         }
 
         private fun encode(value: Any): String = MAPPER.writeValueAsString(value)
