@@ -266,10 +266,10 @@ class FlagManagerSavedRulesTest {
         assertThat(savedValue()).isEqualTo("v3")
     }
 
-    /** The cache then still has them, and they say they are newer than what is in memory. */
+    /** The cache then still has them, and they can say they are newer than what is in memory. */
     @ParameterizedTest
-    @CsvSource("1, v2", "2, v3")
-    fun replacedRulesStayAwayWhenSavingTheNewerOnesFailed(refreshes: Int, newest: String) {
+    @CsvSource("-2, false", "-2 0, false", "-2 3 -2, false", "-2, true", "-2 0, true")
+    fun replacedRulesStayAwayWhenSavingTheNewerOnesFailed(clockChangesInHours: String, restarts: Boolean) {
         var isFull = false
         val cache = object : RecordingCache() {
             override fun set(key: String, value: String, ttlSeconds: Long) {
@@ -277,15 +277,18 @@ class FlagManagerSavedRulesTest {
                 super.set(key, value, ttlSeconds)
             }
         }
-        val manager = start(cache)
-        assertThat(serve(manager)).isEqualTo("v1")
+        val first = start(cache)
+        assertThat(serve(first)).isEqualTo("v1")
         isFull = true
-        time.moveWallClock(Duration.ofHours(-2))
+        val manager = if (restarts) start(cache) else first
 
-        repeat(refreshes) {
+        val changes = clockChangesInHours.split(" ")
+        changes.forEach {
+            time.moveWallClock(Duration.ofHours(it.toLong()))
             time.seconds(1)
             manager.refreshRules()
         }
+        val newest = "v${changes.size + 1}"
         assertThat(serve(manager)).isEqualTo(newest)
         api.isDown()
         // By now they don't say that they are from the future.

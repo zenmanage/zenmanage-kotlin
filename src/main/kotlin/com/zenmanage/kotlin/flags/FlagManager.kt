@@ -265,17 +265,16 @@ public class FlagManager private constructor(
         internal val lastLoad: AtomicReference<Load> =
             AtomicReference(Load(0, isRefresh = false).apply { end() })
 
+        /** The time in the cache entry that was last read or saved, as it is there, or null when it had none. */
+        @Volatile
+        internal var entryTime: Double? = null
+
         /**
-         * The times of rules that were replaced with ones that seem older, because the clock was set back. The cache can
-         * still have them, when saving what replaced them failed. Only the load in progress changes it.
+         * The same, of the last entry that rules from the API have replaced. When saving those failed, the cache still
+         * has that entry. It isn't newer then, even if the clock was set back since.
          */
         @Volatile
-        internal var replacedTimes: List<Long> = emptyList()
-            private set
-
-        internal fun rememberReplaced(rules: LoadedRules?, askedAt: Long) {
-            replacedTimes = (replacedTimes + listOfNotNull(rules?.askedAt)).filter { it > askedAt }
-        }
+        internal var replacedEntryTime: Double? = null
 
         /**
          * The flags of the rules in memory. Setting them says the file lists identifiers as they are, and that they are
