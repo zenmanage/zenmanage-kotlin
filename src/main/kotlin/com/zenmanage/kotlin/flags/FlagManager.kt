@@ -1,6 +1,7 @@
 package com.zenmanage.kotlin.flags
 
 import com.fasterxml.jackson.databind.DeserializationFeature
+import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.zenmanage.kotlin.api.ApiClient
@@ -11,6 +12,8 @@ import com.zenmanage.kotlin.errors.EvaluationException
 import com.zenmanage.kotlin.rollout.RolloutBucketer
 import com.zenmanage.kotlin.rules.RuleEngine
 import java.util.concurrent.atomic.AtomicReference
+
+private val DEFAULTS_MAPPER: ObjectMapper = jacksonObjectMapper()
 
 /**
  * Loads, caches, and evaluates flags against a context and defaults.
@@ -53,16 +56,46 @@ public class FlagManager private constructor(
      * If the rules can't be loaded and there are no old ones, this returns the entries of the defaults collection, or an
      * empty list without one. With rules, it never adds defaults for flags they don't have.
      *
+     * This reports no usage. Each flag reports it once, when its value is first read, with the context and the default
+     * of this call.
+     *
      * On Android's main thread it returns at once with what there is, as [single] does.
      */
     public fun all(): List<Flag> {
         val rules = ruleStore.current().rules
-            ?: return defaults.keys().map { createFlagFromDefault(it, defaults.get(it)) }
+        val flags = if (rules == null) {
+            defaults.keys().map { createFlagFromDefault(it, defaults.get(it)) }
+        } else {
+            evaluateAll(rules)
+        }
 
-        return rules.flags
+        // A copy, because the app can change its context before it reads a flag.
+        val reportedContext = usageContext()?.let { Context.fromMap(it.toMap()) }
+        return flags.map { reportingWhenRead(it, reportedContext) }
+    }
+
+    private fun evaluateAll(rules: LoadedRules): List<Flag> =
+        rules.flags
             .filter { it.type != FlagType.UNKNOWN }
             .map { evaluateFlag(it, rules.identifiers) }
             .filter(::hasUsableValue)
+
+    private fun reportingWhenRead(flag: Flag, reportedContext: Context?): Flag {
+        val defaultValue = copyOf(resolveEffectiveDefault(flag.key, null))
+        return flag.reportingWhenRead {
+            // A read must not fail because of its report. An app's own ApiClient can throw.
+            runCatching { apiClient.reportUsage(flag.key, reportedContext, defaultValue) }
+        }
+    }
+
+    /**
+     * What a report sends, also if the app changes the object it uses as a default. One that can't be written as JSON
+     * stays as it is, and the report leaves it out, as the one from [single] does.
+     */
+    private fun copyOf(defaultValue: Any?): Any? = when (defaultValue) {
+        null, is String, is Number, is Boolean -> defaultValue
+        is JsonNode -> defaultValue.deepCopy<JsonNode>()
+        else -> runCatching<Any> { DEFAULTS_MAPPER.valueToTree<JsonNode>(defaultValue) }.getOrDefault(defaultValue)
     }
 
     /**
