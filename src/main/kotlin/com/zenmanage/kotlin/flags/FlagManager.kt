@@ -266,6 +266,18 @@ public class FlagManager private constructor(
             AtomicReference(Load(0, isRefresh = false).apply { end() })
 
         /**
+         * The times of rules that were replaced with ones that seem older, because the clock was set back. The cache can
+         * still have them, when saving what replaced them failed. Only the load in progress changes it.
+         */
+        @Volatile
+        internal var replacedTimes: List<Long> = emptyList()
+            private set
+
+        internal fun rememberReplaced(rules: LoadedRules?, askedAt: Long) {
+            replacedTimes = (replacedTimes + listOfNotNull(rules?.askedAt)).filter { it > askedAt }
+        }
+
+        /**
          * The flags of the rules in memory. Setting them says the file lists identifiers as they are, and that they are
          * new: they are used until the cache TTL has passed. Setting null means there are none, so the next evaluation
          * loads them, unless a load has just failed.

@@ -236,7 +236,7 @@ internal class RuleStore(
     private fun useSavedRules(load: Load): Boolean {
         val saved = readCache(load)
         val timeLeft = if (saved == null) 0 else timeLeft(saved.askedAt)
-        if (saved == null || timeLeft <= 0 || !isNewer(saved.askedAt, shared.state.rules)) {
+        if (saved == null || timeLeft <= 0 || !isNewerSaved(saved.askedAt, shared.state.rules)) {
             // The main thread can have put the same rules in memory since this load began. Then there is nothing to do.
             return !isDue(shared.state)
         }
@@ -257,10 +257,10 @@ internal class RuleStore(
             return
         }
 
-        val oldRules = load.replaces?.rules
+        shared.rememberReplaced(load.replaces?.rules, askedAt)
         use(load, rules, lifetime)
         load.isFromApi = true
-        save(load, response, rules, oldRules)
+        save(load, response, rules)
     }
 
     private fun fail(load: Load, error: Exception) {
@@ -285,7 +285,7 @@ internal class RuleStore(
         var rules = shared.state.rules
         val askApi = shared.state.askApi || load.isRefresh
         if (rules == null || !askApi) {
-            readCache(load)?.takeIf { isNewer(it.askedAt, rules) }?.let { rules = toRules(it.response, it.askedAt) }
+            readCache(load)?.takeIf { isNewerSaved(it.askedAt, rules) }?.let { rules = toRules(it.response, it.askedAt) }
         }
 
         settle(load, stateFromNow(rules, failedLoadWait, error, askApi))
@@ -307,11 +307,10 @@ internal class RuleStore(
     }
 
     @Suppress("TooGenericExceptionCaught") // An app's own cache can throw anything.
-    private fun save(load: Load, response: RulesResponse, rules: LoadedRules, oldRules: LoadedRules?) {
+    private fun save(load: Load, response: RulesResponse, rules: LoadedRules) {
         // Another process can have asked later and saved its rules already. Those stay, and are used here too.
-        // The rules this load replaces are not such rules, even if the clock was set back since.
         val saved = readCache(load)
-        if (saved != null && isNewer(saved.askedAt, rules) && saved.askedAt != oldRules?.askedAt) {
+        if (saved != null && isNewerSaved(saved.askedAt, rules)) {
             val goodFor = if (cacheTtlSeconds > 0) timeLeft(saved.askedAt) else lifetime
             use(load, toRules(saved.response, saved.askedAt), goodFor)
             return
@@ -352,6 +351,10 @@ internal class RuleStore(
             null
         }
     }
+
+    /** Whether saved rules are newer than others. Those replaced here are not, even if the clock was set back since. */
+    private fun isNewerSaved(askedAt: Long?, others: LoadedRules?): Boolean =
+        isNewer(askedAt, others) && (others == null || askedAt !in shared.replacedTimes)
 
     /**
      * When a cache entry says the API was asked, in milliseconds, or null when it doesn't say.

@@ -266,6 +266,33 @@ class FlagManagerSavedRulesTest {
         assertThat(savedValue()).isEqualTo("v3")
     }
 
+    /** The cache then still has them, and they say they are newer than what is in memory. */
+    @ParameterizedTest
+    @CsvSource("1, v2", "2, v3")
+    fun replacedRulesStayAwayWhenSavingTheNewerOnesFailed(refreshes: Int, newest: String) {
+        var isFull = false
+        val cache = object : RecordingCache() {
+            override fun set(key: String, value: String, ttlSeconds: Long) {
+                check(!isFull) { "disk full" }
+                super.set(key, value, ttlSeconds)
+            }
+        }
+        val manager = start(cache)
+        assertThat(serve(manager)).isEqualTo("v1")
+        isFull = true
+        time.moveWallClock(Duration.ofHours(-2))
+
+        repeat(refreshes) {
+            time.seconds(1)
+            manager.refreshRules()
+        }
+        assertThat(serve(manager)).isEqualTo(newest)
+        api.isDown()
+        // By now they don't say that they are from the future.
+        time.seconds(2L * TTL)
+        assertThat(serve(manager)).isEqualTo(newest)
+    }
+
     @Test
     fun aFailedFirstRefreshUsesSavedRulesAndTheNextLoadStillAsks() {
         serve(start(cache))
